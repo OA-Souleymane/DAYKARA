@@ -1,0 +1,1114 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ======================================================
+// ENUMS EXISTANTS
+// ======================================================
+
+enum UserRole {
+  CLIENT
+  PROVIDER
+  ADMIN
+}
+
+enum ProviderVerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum MissionStatus {
+  DRAFT
+  PUBLISHED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum GemTransactionType {
+  PURCHASE
+  DEBIT
+  BONUS
+  REFUND
+  ADMIN_ADJUSTMENT
+}
+
+enum ContactRequestStatus {
+  PENDING
+  ACCEPTED
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+// ======================================================
+// ENUMS BOUTIQUES ET EQUIPEMENTS
+// ======================================================
+
+enum ShopVerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum ShopType {
+  RETAIL
+  WHOLESALE
+  SUPPLIER
+  RENTAL
+  MIXED
+}
+
+enum ProductCondition {
+  NEW
+  USED
+  REFURBISHED
+}
+
+enum ProductAvailability {
+  IN_STOCK
+  OUT_OF_STOCK
+  ON_ORDER
+}
+
+enum RentalPriceUnit {
+  HOUR
+  DAY
+  WEEK
+  MONTH
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ======================================================
+// UTILISATEURS
+// ======================================================
+
+model User {
+  id       String   @id @default(uuid())
+  fullName String
+  email    String   @unique
+  phone    String?  @unique
+  password String
+  role     UserRole @default(CLIENT)
+
+  isEmailVerified Boolean   @default(false)
+  emailOtp        String?
+  emailOtpExpires DateTime?
+
+  providerProfile ProviderProfile?
+
+  missions Mission[] @relation("ClientMissions")
+
+  contactRequests ContactRequest[] @relation("ClientContactRequests")
+
+  verifiedProviderProfiles ProviderProfile[] @relation("ProviderVerifier")
+
+  shops Shop[] @relation("ShopOwner")
+
+  verifiedShops Shop[] @relation("ShopVerifier")
+
+  shopReviews ShopReview[]
+
+  walletAdjustments WalletTransaction[] @relation("WalletAdmin")
+
+  adminEnabled              Boolean                     @default(true)
+  adminRoles                AdminUserRole[]             @relation("AdminRoleMember")
+  adminRoleAssignments      AdminUserRole[]             @relation("AdminRoleAssigner")
+  adminSessions             AdminSession[]
+  adminAuditLogs            AdminAuditLog[]             @relation("AuditActor")
+  hiddenProviderProfiles    ProviderProfile[]           @relation("ProviderHiddenBy")
+  providerVisibilityActions ProviderVisibilityHistory[] @relation("VisibilityActor")
+  notifications             Notification[]
+
+  legalAcceptances      LegalAcceptance[]
+  legalDocumentsCreated LegalDocument[]    @relation("LegalDocumentCreator")
+  legalPublications     LegalPublication[] @relation("LegalPublisher")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([role])
+  @@index([isEmailVerified])
+  @@index([createdAt])
+}
+
+// ======================================================
+// PRESTATAIRES
+// ======================================================
+
+model ProviderProfile {
+  id     String @id @default(uuid())
+  userId String @unique
+
+  jobTitle    String
+  category    String
+  city        String
+  district    String?
+  experience  Int?
+  priceFrom   Int?
+  description String?
+
+  latitude  Float?
+  longitude Float?
+
+  isHidden          Boolean                     @default(false)
+  hiddenReason      String?                     @db.Text
+  hiddenAt          DateTime?
+  hiddenById        String?
+  hiddenBy          User?                       @relation("ProviderHiddenBy", fields: [hiddenById], references: [id], onDelete: SetNull)
+  visibilityHistory ProviderVisibilityHistory[]
+
+  isVerified Boolean @default(false)
+
+  verificationStatus ProviderVerificationStatus @default(PENDING)
+
+  rejectionReason String?
+  verifiedAt      DateTime?
+  verifiedById    String?
+
+  gemBalance Int @default(0) // Legacy: temporary compatibility
+
+  freeTrialUsedAt DateTime?
+  wallet          ProviderWallet?
+  activeWork      ProviderActiveWork?
+
+  missionsDone Int   @default(0)
+  rating       Float @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  verifiedBy User? @relation("ProviderVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  assignedMissions Mission[] @relation("AssignedProviderMissions")
+
+  gemTransactions GemTransaction[]
+
+  contactRequests ContactRequest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+  @@index([city])
+  @@index([district])
+  @@index([latitude])
+  @@index([longitude])
+  @@index([isHidden, verificationStatus])
+  @@index([hiddenById])
+  @@index([isVerified])
+  @@index([verificationStatus])
+  @@index([verifiedById])
+  @@index([gemBalance])
+  @@index([rating])
+  @@index([missionsDone])
+  @@index([createdAt])
+}
+
+// ======================================================
+// TRANSACTIONS GEMS
+// ======================================================
+
+model GemTransaction {
+  id String @id @default(uuid())
+
+  providerId String
+
+  type GemTransactionType
+
+  amount Int
+
+  description String?
+
+  provider ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([providerId])
+  @@index([type])
+  @@index([createdAt])
+}
+
+// ======================================================
+// MISSIONS
+// ======================================================
+
+model Mission {
+  id String @id @default(uuid())
+
+  clientId           String?
+  assignedProviderId String?
+
+  title       String
+  category    String
+  city        String
+  district    String?
+  description String
+  budget      Int?
+
+  // Une image facultative, stockée séparément pour ne pas alourdir les listes.
+  imageUrl    String?
+  imageSize   Int?
+  imageWidth  Int?
+  imageHeight Int?
+  photo       MissionPhoto?
+  guest       MissionGuest?
+  legalAcceptances GuestLegalAcceptance[]
+
+  status MissionStatus @default(PUBLISHED)
+
+  // Gestion des demandes d'annulation
+  cancellationStatus      CancellationRequestStatus @default(NONE)
+  cancellationReason      String?
+  cancellationRequestedAt DateTime?
+  cancellationReviewedAt  DateTime?
+  cancellationReviewedBy  String?
+  cancellationReviewNote  String?
+
+  // Financial snapshot: amounts in whole XOF, rate in basis points
+  serviceAmount       Int?
+  commissionRateBps   Int?
+  nominalCommission   Int?
+  commissionAmount    Int?
+  clientTotalAmount   Int?
+  usesFreeTrial       Boolean             @default(false)
+  commissionStatus    CommissionStatus    @default(NOT_SET)
+  completedAt         DateTime?
+  commissionDebitedAt DateTime?
+  walletTransactions  WalletTransaction[]
+  activeWork          ProviderActiveWork?
+
+  client User? @relation("ClientMissions", fields: [clientId], references: [id], onDelete: Cascade)
+
+  assignedProvider ProviderProfile? @relation("AssignedProviderMissions", fields: [assignedProviderId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientId])
+  @@index([assignedProviderId])
+  @@index([title])
+  @@index([category])
+  @@index([city])
+  @@index([district])
+  @@index([status])
+  @@index([createdAt])
+  @@index([cancellationStatus, cancellationRequestedAt])
+}
+
+// ======================================================
+// PHOTO DE MISSION
+// ======================================================
+
+model MissionPhoto {
+  missionId String @id
+  data      Bytes
+  mission   Mission @relation(fields: [missionId], references: [id], onDelete: Cascade)
+}
+
+// Les coordonnées du visiteur ne sont jamais incluses dans les listes publiques.
+model MissionGuest {
+  missionId String   @id
+  fullName  String
+  phone     String?
+  email     String?
+  createdAt DateTime @default(now())
+  mission   Mission  @relation(fields: [missionId], references: [id], onDelete: Cascade)
+
+  @@index([phone, createdAt])
+  @@index([email, createdAt])
+}
+
+// ======================================================
+// DEMANDES DE CONTACT
+// ======================================================
+
+model ContactRequest {
+  id String @id @default(uuid())
+
+  providerId String
+  clientId   String?
+
+  guestName  String?
+  guestPhone String?
+  guestEmail String?
+
+  legalAcceptances GuestLegalAcceptance[]
+
+  title       String
+  description String
+
+  city     String?
+  district String?
+
+  budget Int?
+
+  status ContactRequestStatus @default(PENDING)
+
+  gemConsumed Boolean @default(false) // Legacy
+
+  // Gestion des demandes d'annulation
+  cancellationStatus      CancellationRequestStatus @default(NONE)
+  cancellationReason      String?
+  cancellationRequestedAt DateTime?
+  cancellationReviewedAt  DateTime?
+  cancellationReviewedBy  String?
+  cancellationReviewNote  String?
+
+  // Financial snapshot: amounts in whole XOF, rate in basis points
+  serviceAmount       Int?
+  commissionRateBps   Int?
+  nominalCommission   Int?
+  commissionAmount    Int?
+  clientTotalAmount   Int?
+  usesFreeTrial       Boolean             @default(false)
+  commissionStatus    CommissionStatus    @default(NOT_SET)
+  completedAt         DateTime?
+  commissionDebitedAt DateTime?
+  walletTransactions  WalletTransaction[]
+  activeWork          ProviderActiveWork?
+
+  acceptedAt  DateTime?
+  rejectedAt  DateTime?
+  cancelledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  provider ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  client User? @relation("ClientContactRequests", fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([providerId])
+  @@index([clientId])
+  @@index([status])
+  @@index([gemConsumed])
+  @@index([createdAt])
+  @@index([cancellationStatus, cancellationRequestedAt])
+}
+
+// ======================================================
+// CATEGORIES DE BOUTIQUES
+// ======================================================
+
+model ShopCategory {
+  id String @id @default(uuid())
+
+  name String @unique
+  slug String @unique
+
+  description String?
+
+  icon  String?
+  color String?
+
+  isActive Boolean @default(true)
+
+  displayOrder Int @default(0)
+
+  shops Shop[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, displayOrder])
+}
+
+// ======================================================
+// BOUTIQUES ET FOURNISSEURS
+// ======================================================
+
+model Shop {
+  id String @id @default(uuid())
+
+  ownerId    String?
+  categoryId String
+
+  name String
+  slug String @unique
+
+  description String?
+
+  type ShopType @default(RETAIL)
+
+  // Coordonnees publiques
+
+  phone    String
+  whatsapp String?
+  email    String?
+  website  String?
+
+  // Localisation
+
+  country  String  @default("Mali")
+  city     String
+  district String?
+  address  String?
+
+  latitude  Float?
+  longitude Float?
+
+  // Identite visuelle
+
+  logoUrl  String?
+  coverUrl String?
+
+  images String[] @default([])
+
+  // Informations administratives privees
+
+  registrationNumber String?
+  taxNumber          String?
+
+  // Services proposes
+
+  offersSales     Boolean @default(true)
+  offersRental    Boolean @default(false)
+  offersDelivery  Boolean @default(false)
+  offersWholesale Boolean @default(false)
+
+  // Verification administrative
+
+  verificationStatus ShopVerificationStatus @default(PENDING)
+
+  verifiedById    String?
+  verifiedAt      DateTime?
+  rejectionReason String?
+
+  // Visibilite
+
+  isActive Boolean @default(true)
+
+  isFeatured Boolean @default(false)
+
+  featuredUntil DateTime?
+
+  // Statistiques
+
+  viewsCount Int @default(0)
+
+  // Relations
+
+  owner User? @relation("ShopOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
+  verifiedBy User? @relation("ShopVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  category ShopCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  products ShopProduct[]
+
+  rentalEquipments RentalEquipment[]
+
+  promotions ShopPromotion[]
+
+  reviews ShopReview[]
+
+  openingHours ShopOpeningHour[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId])
+  @@index([categoryId])
+  @@index([name])
+  @@index([type])
+  @@index([city])
+  @@index([district])
+  @@index([latitude, longitude])
+  @@index([verificationStatus, isActive])
+  @@index([verifiedById])
+  @@index([isFeatured, featuredUntil])
+  @@index([createdAt])
+}
+
+// ======================================================
+// HORAIRES DES BOUTIQUES
+// ======================================================
+
+model ShopOpeningHour {
+  id String @id @default(uuid())
+
+  shopId String
+
+  // 1 = lundi, 7 = dimanche
+
+  dayOfWeek Int
+
+  opensAt  String?
+  closesAt String?
+
+  isClosed Boolean @default(false)
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, dayOfWeek])
+}
+
+// ======================================================
+// PRODUITS ET MATERIELS EN VENTE
+// ======================================================
+
+model ShopProduct {
+  id String @id @default(uuid())
+
+  shopId String
+
+  name        String
+  description String?
+
+  category String?
+
+  brand String?
+  model String?
+
+  reference String?
+
+  condition ProductCondition @default(NEW)
+
+  // Prix en FCFA
+
+  price    Int?
+  oldPrice Int?
+
+  currency String @default("XOF")
+
+  // Disponibilite
+
+  availability ProductAvailability @default(IN_STOCK)
+
+  stockQuantity Int?
+
+  warranty String?
+
+  // Images
+
+  imageUrl String?
+
+  images String[] @default([])
+
+  // Visibilite
+
+  isActive   Boolean @default(true)
+  isFeatured Boolean @default(false)
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([shopId, isActive])
+  @@index([name])
+  @@index([category])
+  @@index([brand])
+  @@index([price])
+  @@index([availability])
+  @@index([isFeatured])
+  @@index([createdAt])
+}
+
+// ======================================================
+// MATERIELS EN LOCATION
+// ======================================================
+
+model RentalEquipment {
+  id String @id @default(uuid())
+
+  shopId String
+
+  name        String
+  description String?
+
+  category String?
+
+  brand String?
+  model String?
+
+  condition ProductCondition @default(USED)
+
+  // Tarification
+
+  price Int?
+
+  priceUnit RentalPriceUnit @default(DAY)
+
+  currency String @default("XOF")
+
+  depositAmount Int?
+
+  minimumDuration Int @default(1)
+
+  // Services
+
+  withOperator Boolean @default(false)
+
+  deliveryAvailable Boolean @default(false)
+
+  // Disponibilite
+
+  quantity Int @default(1)
+
+  isAvailable Boolean @default(true)
+
+  // Images
+
+  imageUrl String?
+
+  images String[] @default([])
+
+  isActive Boolean @default(true)
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([shopId, isActive])
+  @@index([name])
+  @@index([category])
+  @@index([price])
+  @@index([isAvailable])
+  @@index([createdAt])
+}
+
+// ======================================================
+// PROMOTIONS ET BONS PLANS
+// ======================================================
+
+model ShopPromotion {
+  id String @id @default(uuid())
+
+  shopId String
+
+  title       String
+  description String?
+
+  imageUrl String?
+
+  discountPercent Int?
+
+  oldPrice Int?
+  newPrice Int?
+
+  startsAt DateTime @default(now())
+  endsAt   DateTime
+
+  isActive Boolean @default(true)
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([shopId])
+  @@index([isActive, startsAt, endsAt])
+  @@index([createdAt])
+}
+
+// ======================================================
+// AVIS DES UTILISATEURS
+// ======================================================
+
+model ShopReview {
+  id String @id @default(uuid())
+
+  shopId String
+  userId String
+
+  rating Int
+
+  comment String?
+
+  status ReviewStatus @default(PENDING)
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([shopId, userId])
+  @@index([shopId, status])
+  @@index([userId])
+  @@index([rating])
+  @@index([createdAt])
+}
+
+// ======================================================
+// DAYKARA - FINANCES
+// ======================================================
+
+enum CommissionStatus {
+  NOT_SET
+  RESERVED
+  WAIVED
+  DEBITED
+  RELEASED
+}
+
+enum WalletTransactionType {
+  RECHARGE
+  COMMISSION
+  ADMIN_CREDIT
+  ADMIN_DEBIT
+  REFUND
+}
+
+enum WalletRechargeStatus {
+  TEST_CONFIRMED
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+model PlatformSettings {
+  id                     String   @id @default("global")
+  commissionRateBps      Int      @default(1500)
+  minimumWalletBalance   Int      @default(2000)
+  freeTrialMaxCommission Int      @default(1000)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+model ProviderWallet {
+  id              String              @id @default(uuid())
+  providerId      String              @unique
+  balance         Int                 @default(0)
+  reservedBalance Int                 @default(0)
+  currency        String              @default("XOF")
+  provider        ProviderProfile     @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  transactions    WalletTransaction[]
+  recharges       WalletRecharge[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+}
+
+model WalletTransaction {
+  id               String                @id @default(uuid())
+  walletId         String
+  type             WalletTransactionType
+  // Signed amount: credit positive, debit negative
+  amount           Int
+  balanceBefore    Int
+  balanceAfter     Int
+  idempotencyKey   String                @unique
+  description      String?
+  missionId        String?
+  contactRequestId String?
+  rechargeId       String?               @unique
+  adminId          String?
+  wallet           ProviderWallet        @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  mission          Mission?              @relation(fields: [missionId], references: [id], onDelete: Restrict)
+  contactRequest   ContactRequest?       @relation(fields: [contactRequestId], references: [id], onDelete: Restrict)
+  recharge         WalletRecharge?       @relation(fields: [rechargeId], references: [id], onDelete: Restrict)
+  admin            User?                 @relation("WalletAdmin", fields: [adminId], references: [id], onDelete: SetNull)
+  createdAt        DateTime              @default(now())
+
+  @@index([walletId, createdAt])
+  @@index([missionId])
+  @@index([contactRequestId])
+  @@index([type, createdAt])
+}
+
+model WalletRecharge {
+  id                String               @id @default(uuid())
+  walletId          String
+  amount            Int
+  currency          String               @default("XOF")
+  operator          String
+  paymentProvider   String
+  externalReference String?
+  reference         String               @unique @default(uuid())
+  status            WalletRechargeStatus @default(PENDING)
+  requestPhone String?
+  paymentMode String?
+  redirectUrl String?
+  paidAt            DateTime?
+  wallet            ProviderWallet       @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  transaction       WalletTransaction?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  @@unique([paymentProvider, externalReference])
+  @@index([walletId, createdAt])
+  @@index([status])
+}
+
+// One active work per provider, across both entry points.
+// Exactly one of missionId/contactRequestId must be set by the service.
+model ProviderActiveWork {
+  providerId       String          @id
+  missionId        String?         @unique
+  contactRequestId String?         @unique
+  provider         ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  mission          Mission?        @relation(fields: [missionId], references: [id], onDelete: Restrict)
+  contactRequest   ContactRequest? @relation(fields: [contactRequestId], references: [id], onDelete: Restrict)
+  createdAt        DateTime        @default(now())
+}
+
+enum CancellationRequestStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ======================================================
+// DAYKARA - DOCUMENTS JURIDIQUES
+// ======================================================
+
+enum LegalDocumentType {
+  TERMS_OF_USE
+  SAFETY_CHARTER
+  PRIVACY_POLICY
+}
+
+enum LegalDocumentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model LegalDocument {
+  id          String              @id @default(uuid())
+  type        LegalDocumentType
+  version     String
+  title       String
+  content     String              @db.Text
+  status      LegalDocumentStatus @default(DRAFT)
+  createdById String?
+  publishedAt DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  createdBy        User?                  @relation("LegalDocumentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  publication      LegalPublication?
+  acceptances      LegalAcceptance[]
+  guestAcceptances GuestLegalAcceptance[]
+
+  @@unique([type, version])
+  @@unique([type, id])
+  @@index([type, status])
+}
+
+model LegalPublication {
+  type          LegalDocumentType @id
+  documentId    String
+  publishedById String?
+  effectiveAt   DateTime          @default(now())
+
+  document    LegalDocument @relation(fields: [type, documentId], references: [type, id], onDelete: Restrict)
+  publishedBy User?         @relation("LegalPublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+
+  @@unique([type, documentId])
+}
+
+model LegalAcceptance {
+  id         String   @id @default(uuid())
+  userId     String
+  documentId String
+  acceptedAt DateTime @default(now())
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  document LegalDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, documentId])
+  @@index([documentId, acceptedAt])
+}
+
+model GuestLegalAcceptance {
+  id               String   @id @default(uuid())
+  contactRequestId String?
+  missionId        String?
+  documentId       String
+  acceptedAt       DateTime @default(now())
+
+  contactRequest ContactRequest? @relation(fields: [contactRequestId], references: [id], onDelete: Restrict)
+  mission        Mission?         @relation(fields: [missionId], references: [id], onDelete: Restrict)
+  document       LegalDocument  @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@unique([contactRequestId, documentId])
+  @@unique([missionId, documentId])
+  @@index([documentId, acceptedAt])
+}
+
+// ======================================================
+// DAYKARA - ADMINISTRATION ET SECURITE
+// ======================================================
+
+enum AdminAuditOutcome {
+  SUCCESS
+  FAILURE
+  DENIED
+}
+
+enum ProviderVisibilityAction {
+  HIDE
+  UNHIDE
+}
+
+enum NotificationType {
+  PROVIDER_HIDDEN
+  PROVIDER_UNHIDDEN
+  GENERAL
+}
+
+model AdminRole {
+  id             String                @id @default(uuid())
+  code           String                @unique
+  name           String
+  description    String?
+  hierarchyLevel Int                   @default(0)
+  isSystem       Boolean               @default(false)
+  isActive       Boolean               @default(true)
+  permissions    AdminRolePermission[]
+  members        AdminUserRole[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+}
+
+model AdminPermission {
+  id          String                @id @default(uuid())
+  code        String                @unique
+  name        String
+  module      String
+  description String?
+  roles       AdminRolePermission[]
+  createdAt   DateTime              @default(now())
+
+  @@index([module])
+}
+
+model AdminRolePermission {
+  roleId       String
+  permissionId String
+  role         AdminRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   AdminPermission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+  createdAt    DateTime        @default(now())
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model AdminUserRole {
+  userId       String
+  roleId       String
+  assignedById String?
+  user         User      @relation("AdminRoleMember", fields: [userId], references: [id], onDelete: Restrict)
+  role         AdminRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  assignedBy   User?     @relation("AdminRoleAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+  assignedAt   DateTime  @default(now())
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@index([assignedById])
+}
+
+model AdminAuditLog {
+  id         String            @id @default(uuid())
+  actorId    String?
+  actorName  String?
+  actorRoles String[]          @default([])
+  action     String
+  targetType String?
+  targetId   String?
+  beforeData Json?
+  afterData  Json?
+  reason     String?           @db.Text
+  outcome    AdminAuditOutcome
+  ipAddress  String?
+  userAgent  String?
+  requestId  String?
+  actor      User?             @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt  DateTime          @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@index([outcome, createdAt])
+  @@index([requestId])
+  @@index([createdAt])
+}
+
+model AdminSession {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model ProviderVisibilityHistory {
+  id             String                   @id @default(uuid())
+  providerId     String
+  actorId        String
+  action         ProviderVisibilityAction
+  reason         String                   @db.Text
+  internalNote   String?                  @db.Text
+  previousHidden Boolean
+  newHidden      Boolean
+  provider       ProviderProfile          @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  actor          User                     @relation("VisibilityActor", fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt      DateTime                 @default(now())
+
+  @@index([providerId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String           @db.Text
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@index([userId, createdAt])
+}
+
+model PaySiraConfig {
+  id String @id @default("global")
+  encryptedKey String
+  enabled Boolean @default(false)
+  updatedAt DateTime @updatedAt
+}
+
+model MailConfig {
+ id String @id
+ enabled Boolean @default(false)
+ host String
+ port Int
+ secure Boolean
+ user String
+ from String
+ secret String
+}
+model MailLog {
+ id String @id @default(uuid())
+ recipient String
+ type String
+ status String
+ createdAt DateTime @default(now())
+}
