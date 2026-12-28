@@ -634,7 +634,7 @@ async findMyMissions(
     const p = await tx.providerProfile.findUnique({ where: { userId }, include: { user: { select: { role: true } } } });
     if (!p || p.user.role !== UserRole.PROVIDER) throw new ForbiddenException("Compte prestataire requis.");
     if (approved && p.isHidden) throw new ForbiddenException({ code: 'PROVIDER_HIDDEN', message: 'Votre profil est masqué. Vous ne pouvez pas accepter de nouvelles prestations.' });
-    if (approved && (!p.isVerified || p.verificationStatus !== ProviderVerificationStatus.APPROVED)) throw new ForbiddenException("Profil non validé.");
+    if (approved && (!p.isVerified || p.verificationStatus !== ProviderVerificationStatus.APPROVED)) throw new ForbiddenException({ code: 'PROVIDER_APPROVAL_REQUIRED', message: 'Votre profil professionnel doit être validé par DAYKARA avant d’accepter une mission.' });
     return p;
   }
 

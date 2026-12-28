@@ -1,6 +1,8 @@
 import TirePumpIcon from "../../../components/TirePumpIcon";
 import MissionPhoto from "../../../components/MissionPhoto";
 import MissionPhotoEditor from "../../../components/MissionPhotoEditor";
+import ProviderApprovalNotice from "../../../components/ProviderApprovalNotice";
+import { useProviderApproval } from "../../../hooks/useProviderApproval";
 // mobile/src/app/(tabs)/mission/[id].tsx
 
 import {
@@ -206,6 +208,7 @@ export default function MissionDetailsScreen() {
     user,
     isLoggedIn,
   } = useAuth();
+  const { status: approvalStatus, error: approvalError, reload: reloadApproval } = useProviderApproval();
 
   /*
    * ==========================================================
@@ -443,12 +446,22 @@ export default function MissionDetailsScreen() {
     Boolean(
       isLoggedIn &&
         isProvider &&
+        approvalStatus === "approved" &&
         !isOwner &&
         mission?.status ===
           "PUBLISHED" &&
         !mission
           ?.assignedProviderId,
     );
+
+  // Un contrôle de profil relancé ne doit pas laisser une ancienne
+  // confirmation d'acceptation accessible.
+  useEffect(() => {
+    if (approvalStatus !== "approved" && !accepting && !acceptSuccess) {
+      setShowAcceptDialog(false);
+      setEligibility(null);
+    }
+  }, [approvalStatus, accepting, acceptSuccess]);
 
   const categoryKey = (mission?.category || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const categoryVisual = /electr|solaire/.test(categoryKey) ? { Icon: Zap, color: "#B45309", bg: "#FEF3C7" } : /informati|develop|numeri/.test(categoryKey) ? { Icon: Laptop, color: "#005BC4", bg: "#EAF3FC" } : /plomb/.test(categoryKey) ? { Icon: Droplets, color: "#0284C7", bg: "#E0F2FE" } : /vulcanis|pneu|crevaison/.test(categoryKey) ? { Icon: TirePumpIcon, color: "#475569", bg: "#F1F5F9" } : /mecan|auto/.test(categoryKey) ? { Icon: Car, color: "#475569", bg: "#F1F5F9" } : /macon|menuis|construct/.test(categoryKey) ? { Icon: Hammer, color: "#B45309", bg: "#FEF3C7" } : /photo|video/.test(categoryKey) ? { Icon: Camera, color: "#7C3AED", bg: "#F3E8FF" } : /graph|peint/.test(categoryKey) ? { Icon: Paintbrush, color: "#BE185D", bg: "#FCE7F3" } : /transport|logist/.test(categoryKey) ? { Icon: Truck, color: "#0F766E", bg: "#CCFBF1" } : /restaur|cuisine/.test(categoryKey) ? { Icon: Utensils, color: "#C2410C", bg: "#FFEDD5" } : { Icon: BriefcaseBusiness, color: COLORS.primary, bg: COLORS.primaryLight };
@@ -968,11 +981,10 @@ export default function MissionDetailsScreen() {
             refreshing={
               refreshing
             }
-            onRefresh={() =>
-              void loadMission(
-                true,
-              )
-            }
+            onRefresh={() => {
+              reloadApproval();
+              void loadMission(true);
+            }}
             tintColor={
               COLORS.primary
             }
@@ -1806,6 +1818,12 @@ export default function MissionDetailsScreen() {
                       </Text>
                     </TouchableOpacity>
                   </>
+                ) : isProvider && approvalStatus !== "approved" ? (
+                  <ProviderApprovalNotice
+                    status={approvalStatus}
+                    error={approvalError}
+                    onRetry={reloadApproval}
+                  />
                 ) : isProvider ? (
                   <>
                     <View
@@ -1850,6 +1868,7 @@ export default function MissionDetailsScreen() {
                       style={
                         styles.acceptButton
                       }
+                      disabled={!canAccept}
                       onPress={
                         openAcceptDialog
                       }
@@ -2201,7 +2220,7 @@ export default function MissionDetailsScreen() {
 
                 {checking && <ActivityIndicator color={COLORS.primary} />}
                 {eligibility && <View style={styles.dialogMissionPreview}>
-                  {eligibility.freeTrialAvailable && <TouchableOpacity disabled={checking || accepting} style={styles.contactRow} onPress={async () => {
+                  {eligibility.freeTrialAvailable && <TouchableOpacity disabled={checking || accepting || !canAccept} style={styles.contactRow} onPress={async () => {
                     const next = !useFreeTrial;
                     setChecking(true); setAcceptError(null);
                     try { const result = await getMissionEligibility(missionId, undefined, next); setEligibility(result); setUseFreeTrial(next); }
@@ -2282,13 +2301,13 @@ export default function MissionDetailsScreen() {
                     style={[
                       styles.dialogAcceptButton,
 
-                      (accepting || checking || !eligibility?.canAccept) &&
+                      (accepting || checking || !canAccept || !eligibility?.canAccept) &&
                         styles.buttonDisabled,
                     ]}
                     onPress={() =>
                       void handleAcceptMission()
                     }
-                    disabled={accepting || checking || !eligibility?.canAccept}
+                    disabled={accepting || checking || !canAccept || !eligibility?.canAccept}
                   >
                     {accepting ? (
                       <ActivityIndicator

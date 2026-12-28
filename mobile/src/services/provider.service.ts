@@ -617,7 +617,10 @@ export async function searchProviders(
 
 /** En cas de données absentes ou contradictoires, ne pas autoriser le contact. */
 export function isProviderAvailable(provider: ProviderProfile): boolean {
-  return provider.availabilityStatus === "AVAILABLE" &&
+  return provider.isVerified === true &&
+    provider.verificationStatus === "APPROVED" &&
+    provider.isHidden !== true &&
+    provider.availabilityStatus === "AVAILABLE" &&
     provider.hasActiveWork === false && provider.isAvailable === true;
 }
 

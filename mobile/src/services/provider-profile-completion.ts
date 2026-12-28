@@ -8,6 +8,16 @@ export function isProviderProfileComplete(
     .every(value => typeof value === "string" && value.trim().length >= 2);
 }
 
+export type ProviderApprovalStatus = "incomplete" | "pending" | "rejected" | "hidden" | "approved";
+
+export function getProviderApprovalStatus(profile: ProviderProfile | null | undefined): ProviderApprovalStatus {
+  if (!profile || !isProviderProfileComplete(profile)) return "incomplete";
+  if (profile.isHidden === true) return "hidden";
+  if (profile.verificationStatus === "REJECTED") return "rejected";
+  return profile.isVerified === true && profile.verificationStatus === "APPROVED"
+    ? "approved" : "pending";
+}
+
 export async function getMyProviderProfileOrNull(): Promise<ProviderProfile | null> {
   try {
     const profile = await getMyProviderProfile();

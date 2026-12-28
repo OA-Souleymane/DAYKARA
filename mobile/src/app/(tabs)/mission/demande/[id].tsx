@@ -489,6 +489,7 @@ export default function DirectRequestDetailsScreen() {
     async () => {
       if (
         !request ||
+        !canAccept ||
         processing
       ) {
         return;
@@ -1723,14 +1724,14 @@ export default function DirectRequestDetailsScreen() {
                     style={[
                       styles.dialogAcceptButton,
 
-                      processing &&
+                      (processing || !canAccept) &&
                         styles.disabledButton,
                     ]}
                     onPress={() =>
                       void handleAccept()
                     }
                     disabled={
-                      processing
+                      processing || !canAccept
                     }
                   >
                     {processing ? (

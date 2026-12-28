@@ -45,9 +45,11 @@ import {
 } from "react-native";
 
 import { useAuth } from "../../../context/AuthContext";
+import ProviderApprovalNotice from "../../../components/ProviderApprovalNotice";
 import {
   getMyProviderProfileOrNull,
-  isProviderProfileComplete,
+  getProviderApprovalStatus,
+  type ProviderApprovalStatus,
 } from "../../../services/provider-profile-completion";
 
 import {
@@ -110,6 +112,7 @@ type ProviderMissionAccess = {
   id: string;
   status: "checking" | "incomplete" | "ready" | "error";
   error?: string;
+  approval?: ProviderApprovalStatus;
 };
 
 type MissionForm = {
@@ -252,9 +255,11 @@ export default function MissionsScreen() {
     setProviderAccess({ id: providerId, status: "checking" });
     void getMyProviderProfileOrNull().then(profile => {
       if (!current) return;
+      const approval = getProviderApprovalStatus(profile);
       setProviderAccess({
         id: providerId,
-        status: isProviderProfileComplete(profile) ? "ready" : "incomplete",
+        status: approval === "incomplete" ? "incomplete" : "ready",
+        approval,
       });
     }).catch(err => {
       if (!current) return;
@@ -1058,6 +1063,15 @@ export default function MissionsScreen() {
         {/* ================================================== */}
         {/* MES MISSIONS PRESTATAIRE */}
         {/* ================================================== */}
+
+        {user?.role === "PROVIDER" && (activeTab === "PUBLIC" || providerReady) && (
+          <ProviderApprovalNotice
+            status={providerStatus === "ready" || providerStatus === "incomplete"
+              ? providerAccess?.approval ?? "checking" : providerStatus}
+            error={providerAccess?.id === providerId ? providerAccess?.error : undefined}
+            onRetry={retryProviderProfile}
+          />
+        )}
 
         {activeTab === "MY" &&
         user?.role === "PROVIDER" && !providerReady ? (
@@ -1880,8 +1894,8 @@ function ProviderMissionAccessNotice({
       </View>
       <Text style={[styles.loginTitle, { textAlign: "center" }]}>Votre profil est incomplet</Text>
       <Text style={styles.loginText}>
-        Complétez votre profil professionnel pour accéder à votre portefeuille,
-        recevoir des demandes et gérer vos missions.
+        Complétez votre profil professionnel. Vous pourrez recevoir des demandes
+        et accepter des missions après la validation de votre profil par DAYKARA.
       </Text>
       <TouchableOpacity
         activeOpacity={0.85}

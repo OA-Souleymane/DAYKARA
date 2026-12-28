@@ -23,7 +23,7 @@ export class ContactRequestsService {
     const p = await tx.providerProfile.findUnique({ where: { userId }, include: { user: { select: { role: true } } } });
     if (!p || p.user.role !== UserRole.PROVIDER) throw new ForbiddenException('Compte prestataire requis.');
     if (approved && p.isHidden) throw new ForbiddenException({ code: 'PROVIDER_HIDDEN', message: 'Votre profil est masqué. Vous ne pouvez pas accepter de nouvelles prestations.' });
-    if (approved && (!p.isVerified || p.verificationStatus !== ProviderVerificationStatus.APPROVED)) throw new ForbiddenException('Profil non valide.');
+    if (approved && (!p.isVerified || p.verificationStatus !== ProviderVerificationStatus.APPROVED)) throw new ForbiddenException({ code: 'PROVIDER_APPROVAL_REQUIRED', message: 'Votre profil professionnel doit être validé par DAYKARA avant d’accepter une prestation.' });
     return p;
   }
 
@@ -72,7 +72,10 @@ export class ContactRequestsService {
     return this.operations.runTransaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "ProviderProfile" WHERE id = ${providerId} FOR UPDATE`;
       const p = await tx.providerProfile.findUnique({ where: { id: providerId }, include: { wallet: true, user: { select: { role: true } } } });
-      if (!p || p.isHidden) throw new NotFoundException('Prestataire introuvable.');
+      if (!p || p.isHidden || p.user.role !== UserRole.PROVIDER ||
+        !p.isVerified || p.verificationStatus !== ProviderVerificationStatus.APPROVED) {
+        throw new NotFoundException('Prestataire introuvable ou actuellement indisponible.');
+      }
       // Une mission publique ou une demande directe active bloque les nouvelles demandes.
       const activeWork = await tx.providerActiveWork.findUnique({
         where: { providerId: p.id },
@@ -84,9 +87,6 @@ export class ContactRequestsService {
       const s = await tx.platformSettings.upsert({ where: { id: 'global' }, update: {}, create: { id: 'global' } });
       const minimumWalletBalance = Math.max(1, s.minimumWalletBalance);
       if (
-        p.user.role !== UserRole.PROVIDER ||
-        !p.isVerified ||
-        p.verificationStatus !== ProviderVerificationStatus.APPROVED ||
         !p.wallet ||
         p.wallet.reservedBalance < 0 ||
         p.wallet.balance < p.wallet.reservedBalance ||
