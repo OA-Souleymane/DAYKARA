@@ -66,6 +66,13 @@ export class AdminProvidersController {
    * ============================================================
    */
 
+  // Route statique avant :id ; ne change pas les réponses des routes existantes.
+  @Get("accounts")
+  @RequirePermissions("providers.read")
+  getProviderAccounts(@Req() request: AuthenticatedRequest) {
+    return this.adminProvidersService.getProviderAccounts(request.user.id);
+  }
+
   @Get(":id")
   @RequirePermissions("providers.read", "wallets.read")
   getProvider(

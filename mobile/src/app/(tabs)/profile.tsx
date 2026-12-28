@@ -49,9 +49,9 @@ import { getMyWallet, formatWalletAmount, type ProviderWallet } from "../../serv
 import { useAuth } from "../../context/AuthContext";
 
 import {
-  getMyProviderProfile,
   ProviderProfile,
 } from "../../services/provider.service";
+import { getMyProviderProfileOrNull, isProviderProfileComplete } from "../../services/provider-profile-completion";
 
 import {
   changeMyPassword,
@@ -395,7 +395,7 @@ export default function ProfileScreen() {
           );
 
           const data =
-            await getMyProviderProfile();
+            await getMyProviderProfileOrNull();
 
           setProviderProfile(
             data,
@@ -1621,7 +1621,7 @@ export default function ProfileScreen() {
                         styles.providerEditButtonText
                       }
                     >
-                      Modifier mon profil professionnel
+                      {isProviderProfileComplete(providerProfile) ? "Modifier mon profil professionnel" : "Compléter mon profil"}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -1650,7 +1650,7 @@ export default function ProfileScreen() {
                     styles.noProviderTitle
                   }
                 >
-                  Profil professionnel incomplet
+                  {providerError ? "Profil professionnel indisponible" : "Profil professionnel incomplet"}
                 </Text>
 
                 <Text
@@ -1658,9 +1658,7 @@ export default function ProfileScreen() {
                     styles.noProviderText
                   }
                 >
-                  Complétez votre profil professionnel. Après envoi,
-                  il sera examiné par l’administration DAYKARA
-                  avant d’être visible publiquement.
+                  {providerError ? "Le profil n’a pas pu être chargé. Réessayez." : "Complétez votre profil professionnel. Après envoi, il sera examiné par l’administration DAYKARA avant d’être visible publiquement."}
                 </Text>
 
                 {providerError && (

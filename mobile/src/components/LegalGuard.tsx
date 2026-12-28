@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { AppState, Modal, ActivityIndicator, View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import RenderHTML from 'react-native-render-html';
+import ProviderProfileReminder from './ProviderProfileReminder';
 import { useAuth } from '../context/AuthContext';
 import { getPendingLegalDocuments, acceptLegalDocuments, LEGAL_LABELS, type LegalDocument } from '../services/legal-documents.service';
 
@@ -41,7 +42,7 @@ export default function LegalGuard() {
     catch { await reload(); }
     finally { setBusy(false); }
   }
-  return <Modal visible={visible} animationType="fade" onRequestClose={() => setOpened(null)}>
+  return <><Modal visible={visible} animationType="fade" onRequestClose={() => setOpened(null)}>
     <SafeAreaView style={styles.page}><ScrollView contentContainerStyle={styles.body}>
       <Text style={styles.title}>{doc ? doc.title : 'Mise à jour de nos conditions'}</Text>
       {doc ? <><Text style={styles.muted}>Version {doc.version}</Text><RenderHTML contentWidth={Math.max(1,width-40)} source={{html:doc.content}} ignoredDomTags={['script','iframe','object','embed','img','video','audio','style','form','link','input']} renderersProps={{a:{onPress:()=>{}}}}/><TouchableOpacity onPress={()=>setOpened(null)}><Text style={styles.link}>Retour aux documents</Text></TouchableOpacity></> : <>
@@ -51,6 +52,8 @@ export default function LegalGuard() {
       <TouchableOpacity disabled={busy || !current.docs.every(d=>checked.includes(d.id))} style={[styles.button,(busy || !current.docs.every(d=>checked.includes(d.id))) && {opacity:.5}]} onPress={()=>void submit()}><Text style={styles.buttonText}>{busy?'Enregistrement...':'Accepter et continuer'}</Text></TouchableOpacity></>}
       <TouchableOpacity disabled={busy} onPress={()=>void logoutUser()}><Text style={styles.link}>Se déconnecter</Text></TouchableOpacity></>}
     </ScrollView></SafeAreaView>
-  </Modal>;
+  </Modal>
+  <ProviderProfileReminder enabled={!loading && !!id && current?.ready === true && current.docs.length === 0} />
+  </>;
 }
 const styles=StyleSheet.create({page:{flex:1,backgroundColor:'#F8FAFC'},body:{padding:20,gap:18},title:{fontSize:25,fontWeight:'900',color:'#0F172A'},muted:{color:'#64748B',lineHeight:22},card:{backgroundColor:'#fff',borderColor:'#E2E8F0',borderWidth:1,borderRadius:18,padding:16,gap:12},link:{color:'#2563EB',fontWeight:'700',paddingVertical:8},check:{color:'#334155',fontSize:15},button:{backgroundColor:'#2563EB',borderRadius:18,padding:16,alignItems:'center'},buttonText:{color:'#fff',fontWeight:'800'}});

@@ -32,16 +32,18 @@ import {
 
 import AdminShell from "../../components/AdminShell";
 import { clearAdminSession } from "../../services/auth.service";
+import { AdminProvidersApiError, type ProviderVerificationStatus } from "../../services/admin-providers.service";
 import {
-  AdminProvidersApiError,
-  getAdminProviders,
-  type AdminProvider,
-  type ProviderVerificationStatus,
-} from "../../services/admin-providers.service";
+  getAdminProviderAccounts,
+  getProviderAccountStatus,
+  type AdminProviderAccount,
+  type ProviderAccountProfile,
+  type ProviderAccountStatus,
+} from "../../services/admin-provider-accounts.service";
 
-type StatusFilter =
-  | "ALL"
-  | ProviderVerificationStatus;
+type ListedProvider = ProviderAccountProfile & { user: AdminProviderAccount };
+
+type StatusFilter = "ALL" | ProviderAccountStatus;
 
 const statusOptions: Array<{
   value: StatusFilter;
@@ -50,6 +52,10 @@ const statusOptions: Array<{
   {
     value: "ALL",
     label: "Tous",
+  },
+  {
+    value: "INCOMPLETE",
+    label: "Profils incomplets",
   },
   {
     value: "PENDING",
@@ -93,6 +99,7 @@ function normalizeStatusFilter(
   value: string | null,
 ): StatusFilter {
   if (
+    value === "INCOMPLETE" ||
     value === "PENDING" ||
     value === "APPROVED" ||
     value === "REJECTED"
@@ -197,7 +204,7 @@ function ProvidersContent() {
     );
 
   const [providers, setProviders] =
-    useState<AdminProvider[]>([]);
+    useState<AdminProviderAccount[]>([]);
 
   const [search, setSearch] =
     useState("");
@@ -221,7 +228,7 @@ function ProvidersContent() {
 
       try {
         const result =
-          await getAdminProviders();
+          await getAdminProviderAccounts();
 
         setProviders(
           Array.isArray(result)
@@ -268,15 +275,14 @@ function ProvidersContent() {
       number
     > = {
       ALL: 0,
+      INCOMPLETE: 0,
       PENDING: 0,
       APPROVED: 0,
       REJECTED: 0,
     };
 
     providers.forEach((provider) => {
-      const status = normalizeStatus(
-        provider.verificationStatus,
-      );
+      const status = getProviderAccountStatus(provider);
 
       result.ALL += 1;
       result[status] += 1;
@@ -292,10 +298,7 @@ function ProvidersContent() {
 
       return providers.filter(
         (provider) => {
-          const status =
-            normalizeStatus(
-              provider.verificationStatus,
-            );
+          const status = getProviderAccountStatus(provider);
 
           const matchesStatus =
             activeStatus === "ALL" ||
@@ -310,13 +313,13 @@ function ProvidersContent() {
           }
 
           const searchableContent = [
-            provider.user?.fullName,
-            provider.user?.email,
-            provider.user?.phone,
-            provider.jobTitle,
-            provider.category,
-            provider.city,
-            provider.district,
+            provider.fullName,
+            provider.email,
+            provider.phone,
+            provider.providerProfile?.jobTitle,
+            provider.providerProfile?.category,
+            provider.providerProfile?.city,
+            provider.providerProfile?.district,
           ]
             .filter(Boolean)
             .join(" ");
@@ -409,9 +412,7 @@ function ProvidersContent() {
           </h2>
 
           <p>
-            Retrouvez les demandes en
-            attente et les profils déjà
-            traités.
+            Retrouvez tous les comptes prestataires, y compris ceux qui n’ont pas encore complété leur profil professionnel.
           </p>
         </div>
 
@@ -579,12 +580,11 @@ function ProvidersContent() {
           </div>
 
           <section className="providers-grid">
-            {paginatedProviders.map(
-              (provider) => (
-                <ProviderCard
-                  key={provider.id}
-                  provider={provider}
-                />
+            {paginatedProviders.map(account =>
+              !account.providerProfile || getProviderAccountStatus(account) === "INCOMPLETE" ? (
+                <IncompleteProviderCard key={account.id} account={account} />
+              ) : (
+                <ProviderCard key={account.id} provider={{ ...account.providerProfile, user: account }} />
               ),
             )}
           </section>
@@ -667,7 +667,7 @@ function ProvidersContent() {
 function ProviderCard({
   provider,
 }: {
-  provider: AdminProvider;
+  provider: ListedProvider;
 }) {
   const status = normalizeStatus(
     provider.verificationStatus,
@@ -846,7 +846,7 @@ function ProviderCard({
         <span>
           Inscrit le{" "}
           {formatDate(
-            provider.createdAt,
+            provider.user.createdAt,
           )}
         </span>
 
@@ -857,6 +857,47 @@ function ProviderCard({
           Voir le profil
           <ArrowRight size={14} />
         </Link>
+      </div>
+    </article>
+  );
+}
+
+function IncompleteProviderCard({ account }: { account: AdminProviderAccount }) {
+  const profile = account.providerProfile;
+  return (
+    <article className="provider-card">
+      <div className="provider-card__top">
+        <div className="provider-identity">
+          <div className="provider-avatar">{getInitials(account.fullName)}</div>
+          <div className="provider-identity__content">
+            <div className="provider-identity__name"><h2>{account.fullName}</h2></div>
+            <p>{account.email}</p>
+          </div>
+        </div>
+        <span className="provider-status provider-status--pending">
+          <Clock3 size={13} /> Profil incomplet
+        </span>
+      </div>
+      <div className="provider-card__profession">
+        <div className="provider-card__profession-icon"><BriefcaseBusiness size={19} /></div>
+        <div>
+          <strong>{profile?.jobTitle || "Métier non renseigné"}</strong>
+          <span>{profile ? "Informations obligatoires manquantes" : "Aucun profil professionnel créé"}</span>
+        </div>
+      </div>
+      <div className="provider-card__information">
+        <ProviderInfo icon={<Phone size={15} />} label="Téléphone" value={account.phone || "Non renseigné"} />
+        <ProviderInfo icon={<Mail size={15} />} label="E-mail" value={account.email} />
+        <ProviderInfo icon={<ShieldCheck size={15} />} label="Compte" value={account.isEmailVerified ? "E-mail vérifié" : "E-mail non vérifié"} />
+        {profile?.city && <ProviderInfo icon={<MapPin size={15} />} label="Ville" value={profile.city} />}
+      </div>
+      <div className="provider-card__footer">
+        <span>Inscrit le {formatDate(account.createdAt)}</span>
+        {profile ? (
+          <Link className="provider-details-link" href={`/prestataires/${profile.id}`}>
+            Voir le profil <ArrowRight size={14} />
+          </Link>
+        ) : <span>En attente de la création du profil</span>}
       </div>
     </article>
   );

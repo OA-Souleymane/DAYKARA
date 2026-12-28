@@ -19,6 +19,7 @@ import {
   View,
 } from "react-native";
 
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../context/AuthContext";
 import {
   resendLoginOtp,
@@ -112,10 +113,12 @@ export default function VerifyOtpScreen() {
           data.user,
         );
 
-        Alert.alert(
-          "Connexion réussie",
-          "Votre compte DAYKARA est maintenant actif.",
-        );
+        if (data.user.role !== "PROVIDER") {
+          Alert.alert(
+            "Connexion réussie",
+            "Votre compte DAYKARA est maintenant actif.",
+          );
+        }
 
         router.replace("/");
 
@@ -143,6 +146,15 @@ export default function VerifyOtpScreen() {
         data.accessToken,
         data.user,
       );
+
+      if (data.user.role === "PROVIDER") {
+        // Le rôle retourné par le serveur fait foi, pas le paramètre d'URL.
+        router.replace({
+          pathname: "/create-provider-profile",
+          params: { welcome: "1" },
+        });
+        return;
+      }
 
       Alert.alert(
         "Compte vérifié",
@@ -219,6 +231,7 @@ export default function VerifyOtpScreen() {
   };
 
   return (
+    <SafeAreaView style={styles.page} edges={["top", "bottom", "left", "right"]}>
     <KeyboardAvoidingView
       style={styles.page}
       behavior={
@@ -409,6 +422,7 @@ export default function VerifyOtpScreen() {
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 

@@ -1,5 +1,6 @@
 import TirePumpIcon from "../../../components/TirePumpIcon";
 import LegalAcceptance from "../../../components/LegalAcceptance";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import MissionPhoto from "../../../components/MissionPhoto";
 import MissionPhotoPicker from "../../../components/MissionPhotoPicker";
 import type { MissionPhotoInput } from "../../../services/mission-photo.service";
@@ -1298,18 +1299,22 @@ export default function MissionsScreen() {
         transparent
         animationType="slide"
         statusBarTranslucent
-        onRequestClose={
-          closeCreateModal
-        }
+        navigationBarTranslucent
+        onRequestClose={closeCreateModal}
       >
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={
-            Platform.OS === "ios"
-              ? "padding"
-              : undefined
-          }
-        >
+        {/* Mesurer les marges de sécurité dans la fenêtre native du Modal. */}
+        <SafeAreaProvider style={styles.modalSafeAreaProvider}>
+          <SafeAreaView
+            style={styles.modalSafeArea}
+            edges={["top", "bottom", "left", "right"]}
+          >
+            <KeyboardAvoidingView
+              style={styles.modalOverlay}
+              behavior={
+                Platform.OS === "ios" ? "padding" :
+                Platform.OS === "android" ? "height" : undefined
+              }
+            >
           <TouchableOpacity
             activeOpacity={1}
             style={styles.modalBackdrop}
@@ -1767,7 +1772,9 @@ export default function MissionsScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </KeyboardAvoidingView>
+            </KeyboardAvoidingView>
+          </SafeAreaView>
+        </SafeAreaProvider>
       </Modal>
 
 
@@ -4099,11 +4106,19 @@ const styles = StyleSheet.create({
    * ==========================================================
    */
 
+  modalSafeAreaProvider: {
+    flex: 1,
+  },
+
+  modalSafeArea: {
+    flex: 1,
+    backgroundColor: "rgba(15,23,42,0.42)",
+  },
+
   modalOverlay: {
     flex: 1,
+    minHeight: 0,
     justifyContent: "flex-end",
-    backgroundColor:
-      "rgba(15,23,42,0.42)",
   },
 
   modalBackdrop: {
@@ -4115,7 +4130,9 @@ const styles = StyleSheet.create({
   },
 
   modalContainer: {
-    maxHeight: "92%",
+    height: "94%",
+    maxHeight: "94%",
+    minHeight: 0,
     paddingTop: 8,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
@@ -4124,6 +4141,7 @@ const styles = StyleSheet.create({
   },
 
   modalHandle: {
+    flexShrink: 0,
     width: 44,
     height: 4,
     marginBottom: 10,
@@ -4134,6 +4152,7 @@ const styles = StyleSheet.create({
   },
 
   modalHeader: {
+    flexShrink: 0,
     minWidth: 0,
     paddingHorizontal: 18,
     paddingBottom: 14,
@@ -4175,7 +4194,9 @@ const styles = StyleSheet.create({
   },
 
   formScrollView: {
-    flexGrow: 0,
+    flex: 1,
+    flexShrink: 1,
+    minHeight: 0,
   },
 
   formContent: {
@@ -4343,10 +4364,12 @@ const styles = StyleSheet.create({
   },
 
   modalFooter: {
+    flexShrink: 0,
     minWidth: 0,
     paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 24,
+    // La SafeAreaView ajoute la vraie marge système sous les boutons.
+    paddingBottom: 12,
     borderTopWidth: 1,
     borderTopColor:
       COLORS.border,

@@ -103,6 +103,27 @@ export class AdminProvidersService {
     });
   }
 
+  // Liste administrative des comptes, y compris ceux sans fiche professionnelle.
+  // Sélection explicite : ni mot de passe, ni OTP, ni jeton, ni données financières.
+  async getProviderAccounts(adminId: string) {
+    await this.ensureAdmin(adminId);
+    return this.prisma.user.findMany({
+      where: { role: UserRole.PROVIDER },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true, fullName: true, email: true, phone: true,
+        role: true, createdAt: true, isEmailVerified: true,
+        providerProfile: {
+          select: {
+            id: true, jobTitle: true, category: true, city: true, district: true,
+            experience: true, priceFrom: true, isVerified: true,
+            verificationStatus: true, missionsDone: true, rating: true, createdAt: true,
+          },
+        },
+      },
+    });
+  }
+
   async getProvider(
     adminId: string,
     providerId: string,

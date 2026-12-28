@@ -36,7 +36,12 @@ export type CreateProviderProfilePayload = {
 };
 
 export type UpdateProviderProfilePayload =
-  Partial<CreateProviderProfilePayload>;
+  Omit<Partial<CreateProviderProfilePayload>, "experience" | "priceFrom" | "latitude" | "longitude"> & {
+    experience?: number | null;
+    priceFrom?: number | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  };
 
 /*
  * ============================================================
