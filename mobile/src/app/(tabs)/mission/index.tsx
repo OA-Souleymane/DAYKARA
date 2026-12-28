@@ -45,6 +45,10 @@ import {
 } from "react-native";
 
 import { useAuth } from "../../../context/AuthContext";
+import {
+  getMyProviderProfileOrNull,
+  isProviderProfileComplete,
+} from "../../../services/provider-profile-completion";
 
 import {
   ContactRequest,
@@ -102,6 +106,11 @@ const DEFAULT_CATEGORIES = [
 ];
 
 type MissionTab = "PUBLIC" | "MY";
+type ProviderMissionAccess = {
+  id: string;
+  status: "checking" | "incomplete" | "ready" | "error";
+  error?: string;
+};
 
 type MissionForm = {
   title: string;
@@ -222,6 +231,43 @@ function getMissionLocation(
 export default function MissionsScreen() {
   const { isLoggedIn, user, loading: authLoading } = useAuth();
   const isGuest = !isLoggedIn || !user;
+  const providerId = !authLoading && isLoggedIn && user?.role === "PROVIDER" ? user.id : null;
+  const [providerAccess, setProviderAccess] = useState<ProviderMissionAccess | null>(null);
+  const [profileRetry, setProfileRetry] = useState(0);
+  const providerStatus = providerId && providerAccess?.id === providerId
+    ? providerAccess?.status ?? "checking" : "checking";
+  // L'objet est renouvelé à chaque contrôle réussi : il déclenche le
+  // rechargement, même si checking et ready sont regroupés par React.
+  const readyProfileCheck = providerStatus === "ready" ? providerAccess : null;
+  const providerReady = readyProfileCheck !== null;
+
+  // Vérifier la fiche avant tout appel privé prestataire, y compris au
+  // retour du formulaire. Une erreur réseau ne signifie pas "profil absent".
+  useFocusEffect(useCallback(() => {
+    if (!providerId) {
+      setProviderAccess(null);
+      return;
+    }
+    let current = true;
+    setProviderAccess({ id: providerId, status: "checking" });
+    void getMyProviderProfileOrNull().then(profile => {
+      if (!current) return;
+      setProviderAccess({
+        id: providerId,
+        status: isProviderProfileComplete(profile) ? "ready" : "incomplete",
+      });
+    }).catch(err => {
+      if (!current) return;
+      setProviderAccess({
+        id: providerId,
+        status: "error",
+        error: err instanceof Error ? err.message : "Impossible de vérifier votre profil.",
+      });
+    });
+    return () => { current = false; };
+  }, [providerId, profileRetry]));
+
+  const retryProviderProfile = () => setProfileRetry(n => n + 1);
 
   const [activeTab, setActiveTab] =
     useState<MissionTab>("MY");
@@ -282,6 +328,7 @@ export default function MissionsScreen() {
     setContactRequests,
   ] = useState<ContactRequest[]>([]);
 
+  const receivedRequestsGeneration = useRef(0);
   const [wallet, setWallet] = useState<ProviderWallet | null>(null);
   const [settings, setSettings] = useState<PlatformSettings | null>(null);
   useFocusEffect(useCallback(() => {
@@ -291,13 +338,13 @@ export default function MissionsScreen() {
     void getPlatformSettings(controller.signal).then(value => {
       if (!controller.signal.aborted) setSettings(value);
     }).catch(() => {});
-    if (isLoggedIn && user?.role === "PROVIDER") {
+    if (providerId && providerReady) {
       void getMyWallet(controller.signal).then(value => {
         if (!controller.signal.aborted) setWallet(value);
       }).catch(() => {});
     }
     return () => controller.abort();
-  }, [isLoggedIn, user?.role, user?.id]));
+  }, [providerId, providerReady, readyProfileCheck]));
 
   const [
     loadingRequests,
@@ -330,7 +377,7 @@ export default function MissionsScreen() {
       setError(null);
 
       if (activeTab === "MY") {
-        if (!isLoggedIn) {
+        if (authLoading || !isLoggedIn || (user?.role === "PROVIDER" && !providerReady)) {
           setMissions([]);
           setMeta(null);
           return;
@@ -395,12 +442,10 @@ export default function MissionsScreen() {
 
   const loadReceivedRequests =
     async () => {
-      if (
-        !isLoggedIn ||
-        user?.role !== "PROVIDER"
-      ) {
+      const requestId = ++receivedRequestsGeneration.current;
+      if (!providerId || !providerReady) {
         setContactRequests([]);
-
+        setLoadingRequests(false);
         setRequestError(null);
         return;
       }
@@ -412,12 +457,14 @@ export default function MissionsScreen() {
         const response =
           await getReceivedContactRequests();
 
+        if (requestId !== receivedRequestsGeneration.current) return;
         setContactRequests(
           response.requests,
         );
 
 
       } catch (loadError) {
+        if (requestId !== receivedRequestsGeneration.current) return;
         console.error(
           "Erreur demandes reçues :",
           loadError,
@@ -431,7 +478,9 @@ export default function MissionsScreen() {
             : "Impossible de charger vos demandes.",
         );
       } finally {
-        setLoadingRequests(false);
+        if (requestId === receivedRequestsGeneration.current) {
+          setLoadingRequests(false);
+        }
       }
     };
 
@@ -456,28 +505,20 @@ export default function MissionsScreen() {
       return;
     }
 
+    ++receivedRequestsGeneration.current;
+    setContactRequests([]);
+    setLoadingRequests(false);
+    setRequestError(null);
     void loadMissions(1);
   }, [
     activeTab,
     isLoggedIn,
+    authLoading,
     user?.role,
+    user?.id,
+    providerReady,
+    readyProfileCheck,
     publicationRefresh,
-  ]);
-
-  /*
-   * Recharge le solde et les demandes
-   * quand un prestataire est connecté.
-   */
-  useEffect(() => {
-    if (
-      isLoggedIn &&
-      user?.role === "PROVIDER"
-    ) {
-      void loadReceivedRequests();
-    }
-  }, [
-    isLoggedIn,
-    user?.role,
   ]);
 
   /*
@@ -805,6 +846,10 @@ export default function MissionsScreen() {
       activeTab === "MY" &&
       user?.role === "PROVIDER"
     ) {
+      if (!providerReady) {
+        retryProviderProfile();
+        return;
+      }
       try {
         setRefreshing(true);
 
@@ -1015,6 +1060,14 @@ export default function MissionsScreen() {
         {/* ================================================== */}
 
         {activeTab === "MY" &&
+        user?.role === "PROVIDER" && !providerReady ? (
+          <ProviderMissionAccessNotice
+            status={providerStatus}
+            error={providerAccess?.id === providerId ? providerAccess?.error : undefined}
+            onRetry={retryProviderProfile}
+            onBrowse={() => setActiveTab("PUBLIC")}
+          />
+        ) : activeTab === "MY" &&
         user?.role === "PROVIDER" ? (
           <ProviderMissionsContent
             missions={
@@ -1787,6 +1840,69 @@ export default function MissionsScreen() {
  * CONTENU "MES MISSIONS" PRESTATAIRE
  * ============================================================
  */
+
+function ProviderMissionAccessNotice({
+  status,
+  error,
+  onRetry,
+  onBrowse,
+}: {
+  status: ProviderMissionAccess["status"];
+  error?: string;
+  onRetry: () => void;
+  onBrowse: () => void;
+}) {
+  if (status === "checking") {
+    return (
+      <View style={styles.statusBox}>
+        <ActivityIndicator color={COLORS.primary} />
+        <Text style={styles.statusText}>Vérification de votre profil...</Text>
+      </View>
+    );
+  }
+  if (status === "error") {
+    return (
+      <View style={styles.errorBox}>
+        <RefreshCw size={27} color={COLORS.danger} />
+        <Text style={styles.errorTitle}>Profil temporairement indisponible</Text>
+        <Text style={styles.errorText}>{error || "Impossible de vérifier votre profil."}</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={onRetry} accessibilityRole="button">
+          <Text style={styles.retryButtonText}>Réessayer</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+  if (status !== "incomplete") return null;
+  return (
+    <View style={styles.loginBox}>
+      <View style={styles.loginIcon}>
+        <BriefcaseBusiness size={28} color={COLORS.primary} />
+      </View>
+      <Text style={[styles.loginTitle, { textAlign: "center" }]}>Votre profil est incomplet</Text>
+      <Text style={styles.loginText}>
+        Complétez votre profil professionnel pour accéder à votre portefeuille,
+        recevoir des demandes et gérer vos missions.
+      </Text>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        style={styles.loginButton}
+        onPress={() => router.push("/create-provider-profile")}
+        accessibilityRole="button"
+      >
+        <Text style={styles.loginButtonText}>Compléter mon profil</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={{ paddingVertical: 14, alignItems: "center" }}
+        onPress={onBrowse}
+        accessibilityRole="button"
+      >
+        <Text style={{ color: COLORS.primary, fontWeight: "700", textAlign: "center" }}>
+          Voir les missions disponibles
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
 
 function ProviderMissionsContent({
   missions,
