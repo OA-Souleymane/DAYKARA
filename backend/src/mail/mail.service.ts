@@ -18,7 +18,7 @@ export class MailService {
      if (!c?.enabled || !c.secret) throw new Error('SMTP indisponible');
      const transport = nodemailer.createTransport({host:c.host,port:c.port,secure:c.secure,requireTLS:!c.secure,auth:{user:c.user,pass:this.decrypt(c.secret)},connectionTimeout:10000,greetingTimeout:10000,socketTimeout:15000});
      try {
-       await transport.sendMail({from:{name:'DAYKARA',address:c.from},to,subject:'DAYKARA – Votre mission est acceptée',text:'Un prestataire a accepté votre demande DAYKARA. Il pourra vous contacter avec les informations que vous avez fournies. Ouvrez DAYKARA sur votre appareil pour suivre votre mission.'});
+       await transport.sendMail({from:{name:'DAYKARA',address:c.from},to,subject: kind === 'PROVIDER_PROFILE_APPROVED' ? 'DAYKARA – Votre profil est validé !' : 'DAYKARA – Votre mission est acceptée', text: kind === 'PROVIDER_PROFILE_APPROVED' ? 'Félicitations ! Votre profil professionnel a été validé par DAYKARA. Connectez-vous à votre application pour consulter les missions de votre métier. Les règles d’éligibilité aux prestations et à l’essai gratuit restent applicables.' : 'Un prestataire a accepté votre demande DAYKARA. Il pourra vous contacter avec les informations que vous avez fournies. Ouvrez DAYKARA sur votre appareil pour suivre votre mission.'});
        status = 'SENT';
      } finally { transport.close(); }
    } finally {

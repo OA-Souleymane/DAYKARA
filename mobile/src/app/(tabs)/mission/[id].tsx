@@ -1,3 +1,5 @@
+import { matchesProfession } from "../../../services/profession-matching";
+import FreeTrialChoice from "../../../components/FreeTrialChoice";
 import PrivateWorkTextCard from "../../../components/PrivateWorkTextCard";
 import TirePumpIcon from "../../../components/TirePumpIcon";
 import MissionPhoto from "../../../components/MissionPhoto";
@@ -209,7 +211,7 @@ export default function MissionDetailsScreen() {
     user,
     isLoggedIn,
   } = useAuth();
-  const { status: approvalStatus, error: approvalError, reload: reloadApproval } = useProviderApproval();
+  const { status: approvalStatus, profession, error: approvalError, reload: reloadApproval } = useProviderApproval();
 
   /*
    * ==========================================================
@@ -443,11 +445,13 @@ export default function MissionDetailsScreen() {
     "COMPLETED";
 
   const isInProgress = mission?.status === "IN_PROGRESS";
+  const matchingProfession = !!mission && !!profession && matchesProfession(mission.category, profession);
   const canAccept =
     Boolean(
       isLoggedIn &&
         isProvider &&
         approvalStatus === "approved" &&
+        matchingProfession &&
         !isOwner &&
         mission?.status ===
           "PUBLISHED" &&
@@ -1830,6 +1834,11 @@ export default function MissionDetailsScreen() {
                     error={approvalError}
                     onRetry={reloadApproval}
                   />
+                ) : isProvider && !matchingProfession ? (
+                  <View style={styles.noticeWarning}>
+                    <Text style={styles.dialogMissionTitle}>Mission réservée au métier : {mission.category}</Text>
+                    <Text style={styles.dialogErrorText}>Cette mission ne correspond pas à votre métier validé par DAYKARA.</Text>
+                  </View>
                 ) : isProvider ? (
                   <>
                     <View
@@ -1945,7 +1954,7 @@ export default function MissionDetailsScreen() {
           closeAcceptDialog
         }
       >
-        <View
+        <SafeAreaView edges={["top", "bottom"]}
           style={
             styles.modalOverlay
           }
@@ -2226,13 +2235,13 @@ export default function MissionDetailsScreen() {
 
                 {checking && <ActivityIndicator color={COLORS.primary} />}
                 {eligibility && <View style={styles.dialogMissionPreview}>
-                  {eligibility.freeTrialAvailable && <TouchableOpacity disabled={checking || accepting || !canAccept} style={styles.contactRow} onPress={async () => {
+                  {eligibility.freeTrialAvailable && <FreeTrialChoice selected={useFreeTrial} active={showAcceptDialog} disabled={checking || accepting || !canAccept || eligibility.hasActiveWork} onPress={async () => {
                     const next = !useFreeTrial;
                     setChecking(true); setAcceptError(null);
                     try { const result = await getMissionEligibility(missionId, undefined, next); setEligibility(result); setUseFreeTrial(next); }
                     catch (e) { setEligibility(null); setAcceptError(e instanceof Error ? e.message : "Vérification impossible."); }
                     finally { setChecking(false); }
-                  }}><Text style={styles.dialogMissionTitle}>{useFreeTrial ? "☑" : "☐"} Utiliser mon essai gratuit</Text></TouchableOpacity>}
+                  }} />}
                   {eligibility.usesFreeTrial && <Text style={styles.unlockedTitle}>Essai gratuit</Text>}
                   <Text style={styles.dialogMissionTitle}>Budget du client : {formatPrice(eligibility.clientTotalAmount)}</Text>
                   <Text style={styles.dialogMissionTitle}>Commission normale ({eligibility.commissionRateBps / 100} %) : {formatPrice(eligibility.nominalCommission)}</Text>
@@ -2346,7 +2355,7 @@ export default function MissionDetailsScreen() {
             )}
             </ScrollView>
           </View>
-        </View>
+        </SafeAreaView>
       </Modal>
       <Modal visible={showComplete} transparent animationType="fade" onRequestClose={() => { if (!finishing) setShowComplete(false); }}>
         <View style={styles.modalOverlay}><View style={styles.acceptDialog}>

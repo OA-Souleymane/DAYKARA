@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, useCallback, useRef, type ReactNode } from 'react';
+import { useAndroidPush } from "../services/useAndroidPush";
 import { AppState } from 'react-native';
 import { useAuth } from './AuthContext';
 import { getNotifications, readNotification, readAllNotifications, type NotificationList } from '../services/notifications.service';
@@ -26,6 +27,7 @@ function useNotificationState() {
     if (list.status === 'rejected') setError('Notifications indisponibles. Réessayez.');
     setLoading(false);
   }, [id, role]);
+  useAndroidPush(authLoading, id && (role === "CLIENT" || role === "PROVIDER") ? id : null, refresh);
   useEffect(() => {
     setSnapshot({ id, list: empty, hidden: false, reason: '' }); setError(''); setLoading(false);
     if (!id) return;

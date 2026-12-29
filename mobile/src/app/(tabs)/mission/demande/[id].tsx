@@ -1,3 +1,4 @@
+import FreeTrialChoice from "../../../../components/FreeTrialChoice";
 import PrivateWorkTextCard from "../../../../components/PrivateWorkTextCard";
 // mobile/src/app/(tabs)/mission/demande/[id].tsx
 
@@ -293,6 +294,9 @@ export default function DirectRequestDetailsScreen() {
   const [eligibilityError, setEligibilityError] = useState<string | null>(null);
   const [showCompleteDialog, setShowCompleteDialog] = useState(false);
   const canAccept = isPending && eligibility?.canAccept === true;
+  const [useFreeTrial, setUseFreeTrial] = useState(false);
+  const [changingTrial, setChangingTrial] = useState(false);
+  const canOpenAcceptDialog = isPending && (canAccept || (!!eligibility?.freeTrialAvailable && !eligibility.hasActiveWork));
   const isRejected =
     request?.status ===
     "REJECTED";
@@ -414,6 +418,7 @@ export default function DirectRequestDetailsScreen() {
           }
 
           setRequest(found);
+          setUseFreeTrial(false);
           setEligibility(null);
           setEligibilityError(null);
           if (found.status === "PENDING") {
@@ -460,7 +465,7 @@ export default function DirectRequestDetailsScreen() {
 
   const closeAcceptDialog =
     () => {
-      if (processing) {
+      if (processing || changingTrial) {
         return;
       }
 
@@ -491,7 +496,7 @@ export default function DirectRequestDetailsScreen() {
       if (
         !request ||
         !canAccept ||
-        processing
+        processing || changingTrial
       ) {
         return;
       }
@@ -501,7 +506,7 @@ export default function DirectRequestDetailsScreen() {
         setActionError(null);
         setActionSuccess(null);
 
-        const fresh = await getContactRequestEligibility(request.id);
+        const fresh = await getContactRequestEligibility(request.id, useFreeTrial);
         setEligibility(fresh);
         setAvailableBalance(fresh.availableBalance);
         if (!fresh.canAccept) throw new Error("Les conditions d’acceptation ne sont plus remplies.");
@@ -510,7 +515,7 @@ export default function DirectRequestDetailsScreen() {
         }
         const response =
           await acceptContactRequest(
-            request.id,
+            request.id, useFreeTrial,
           );
 
         setAvailableBalance(
@@ -1350,7 +1355,7 @@ export default function DirectRequestDetailsScreen() {
                 {eligibility && <Text style={styles.walletInfoDescription}>Solde réservé : {formatPrice(eligibility.reservedBalance)} • Solde requis : {formatPrice(eligibility.requiredBalance)}</Text>}
               </View>
             </View>
-            {!canAccept && <View style={styles.walletWarning}>
+            {!canOpenAcceptDialog && <View style={styles.walletWarning}>
               <Text style={styles.walletWarningTitle}>Acceptation indisponible</Text>
               <Text style={styles.walletWarningText}>{eligibilityError || (eligibility?.hasActiveWork ? "Terminez votre prestation en cours." : eligibility && eligibility.missingAmount > 0 ? `Montant manquant : ${formatPrice(eligibility.missingAmount)}` : "Conditions non remplies ou vérification en cours.")}</Text>
               {!!eligibility?.missingAmount && !eligibility.hasActiveWork && <TouchableOpacity style={styles.retryButton} onPress={() => router.push("./portefeuille")}><Text style={styles.retryButtonText}>Mon portefeuille</Text></TouchableOpacity>}
@@ -1399,11 +1404,11 @@ export default function DirectRequestDetailsScreen() {
                 style={[
                   styles.acceptButton,
 
-                  !canAccept &&
+                  !canOpenAcceptDialog &&
                     styles.disabledButton,
                 ]}
                 disabled={
-                  !canAccept
+                  !canOpenAcceptDialog
                 }
                 onPress={() => {
                   setActionError(null);
@@ -1499,7 +1504,7 @@ export default function DirectRequestDetailsScreen() {
           closeAcceptDialog
         }
       >
-        <View
+        <SafeAreaView edges={["top", "bottom"]}
           style={
             styles.modalOverlay
           }
@@ -1530,7 +1535,7 @@ export default function DirectRequestDetailsScreen() {
                 closeAcceptDialog
               }
               disabled={
-                processing
+                processing || changingTrial
               }
             >
               <X
@@ -1541,6 +1546,7 @@ export default function DirectRequestDetailsScreen() {
               />
             </TouchableOpacity>
 
+            <ScrollView style={{ width: "100%", flexGrow: 0 }} contentContainerStyle={{ alignItems: "center", paddingTop: 24 }} keyboardShouldPersistTaps="handled">
             {actionSuccess ? (
               <>
                 <View
@@ -1625,6 +1631,19 @@ export default function DirectRequestDetailsScreen() {
                   Accepter cette demande ?
                 </Text>
 
+                {eligibility?.freeTrialAvailable && <FreeTrialChoice selected={useFreeTrial} active={showAcceptDialog}
+                  disabled={processing || changingTrial || eligibility.hasActiveWork}
+                  onPress={async () => {
+                    if (!request || changingTrial) return;
+                    const next = !useFreeTrial;
+                    setChangingTrial(true); setActionError(null);
+                    try {
+                      const result = await getContactRequestEligibility(request.id, next);
+                      setEligibility(result); setUseFreeTrial(next);
+                      setAvailableBalance(result.availableBalance);
+                    } catch (e) { setActionError(e instanceof Error ? e.message : "Vérification impossible."); }
+                    finally { setChangingTrial(false); }
+                  }} />}
                 <Text
                   style={
                     styles.dialogText
@@ -1707,7 +1726,7 @@ export default function DirectRequestDetailsScreen() {
                       closeAcceptDialog
                     }
                     disabled={
-                      processing
+                      processing || changingTrial
                     }
                   >
                     <Text
@@ -1726,14 +1745,14 @@ export default function DirectRequestDetailsScreen() {
                     style={[
                       styles.dialogAcceptButton,
 
-                      (processing || !canAccept) &&
+                      (processing || changingTrial || !canAccept) &&
                         styles.disabledButton,
                     ]}
                     onPress={() =>
                       void handleAccept()
                     }
                     disabled={
-                      processing || !canAccept
+                      processing || changingTrial || !canAccept
                     }
                   >
                     {processing ? (
@@ -1765,8 +1784,9 @@ export default function DirectRequestDetailsScreen() {
                 </View>
               </>
             )}
+            </ScrollView>
           </View>
-        </View>
+        </SafeAreaView>
       </Modal>
 
       {/* ==================================================== */}
@@ -2686,6 +2706,7 @@ const styles =
       position: "relative",
       width: "100%",
       maxWidth: 410,
+      maxHeight: "92%",
       padding: 22,
       borderRadius: 25,
       backgroundColor:

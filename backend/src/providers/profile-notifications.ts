@@ -41,7 +41,7 @@ export async function notifyProfileDecision(
   tx: Prisma.TransactionClient, profile: { id: string; userId: string },
   approved: boolean, reason?: string,
 ) {
-  await tx.notification.create({ data: {
+  const notification = await tx.notification.create({ data: {
     userId: profile.userId, type: "GENERAL",
     title: approved ? "Profil validé" : "Profil à corriger",
     message: approved
@@ -49,4 +49,18 @@ export async function notifyProfileDecision(
       : `Votre profil n’a pas été validé. Motif : ${reason || "Veuillez consulter votre profil."} Corrigez-le puis soumettez-le à nouveau.`,
     data: { kind: approved ? "PROVIDER_PROFILE_APPROVED" : "PROVIDER_PROFILE_REJECTED", providerId: profile.id },
   } });
+  if (approved) {
+    const user = await tx.user.findUnique({
+      where: { id: profile.userId },
+      select: { email: true, isEmailVerified: true, role: true },
+    });
+    if (user?.isEmailVerified && user.role === "PROVIDER") {
+      const kind = "PROVIDER_PROFILE_APPROVED";
+      const eventKey = kind + ":" + notification.id;
+      await tx.workEmailNotice.upsert({
+        where: { eventKey }, update: {},
+        create: { eventKey, kind, recipient: user.email },
+      });
+    }
+  }
 }

@@ -10,7 +10,6 @@ import {
   Users,
   BriefcaseBusiness,
   ClipboardList,
-  Gem,
   Settings,
   LogOut,
   PanelLeftClose,
@@ -52,11 +51,6 @@ const mainMenus = [
 ];
 
 const secondaryMenus = [
-  {
-    label: "Gestion des Gems",
-    href: "/gems",
-    icon: Gem,
-  },
   {
     label: "Paramètres",
     href: "/parametres",

@@ -962,6 +962,25 @@ export default function ProfileScreen() {
           />
         }
       >
+        {isProvider && wallet?.freeTrial?.enabled && !wallet.freeTrial.used && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            disabled={!wallet.canAcceptFreeTrialMission}
+            onPress={() => router.push("/(tabs)/mission")}
+            style={{ backgroundColor: "#FEF2F2", borderColor: "#FCA5A5", borderWidth: 1, borderRadius: 18, padding: 16, marginBottom: 12 }}
+          >
+            <Text style={{ color: "#B91C1C", fontSize: 17, fontWeight: "900" }}>Votre essai gratuit</Text>
+            <Text style={{ color: "#991B1B", marginTop: 5, lineHeight: 20 }}>
+              {!wallet.isApproved ? "Disponible après validation de votre profil." :
+                wallet.hasActiveWork || wallet.freeTrial.temporarilyUnavailable ? "Disponible après votre prestation en cours." :
+                wallet.freeTrial.available ? "Vous avez encore un essai gratuit !" : "Essai gratuit non consommé."}
+            </Text>
+            <Text style={{ color: "#991B1B", marginTop: 4 }}>
+              Commission offerte jusqu’à {formatWalletAmount(wallet.freeTrial.maximumCommission)}.
+            </Text>
+            {wallet.canAcceptFreeTrialMission && <Text style={{ color: "#B91C1C", marginTop: 8, fontWeight: "800" }}>Voir les missions disponibles →</Text>}
+          </TouchableOpacity>
+        )}
         {hasInsufficientBalance && wallet && (
           <View style={styles.walletWarning}>
             <View style={styles.walletWarningTop}>

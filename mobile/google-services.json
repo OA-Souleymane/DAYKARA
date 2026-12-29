@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "587165456040",
+    "project_id": "daykara-41826",
+    "storage_bucket": "daykara-41826.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:587165456040:android:9b14780a593b1a5ad4949d",
+        "android_client_info": {
+          "package_name": "com.oasc.daykara"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAcluEhWuh7dWfpHvi0Ne2dgQ46xqfESRs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

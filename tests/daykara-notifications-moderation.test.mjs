@@ -60,20 +60,22 @@ test("la copie mobile est identique au détecteur serveur", () => {
 
 function mockTransaction(admins) {
   const writes = [];
+  const emails = [];
   const tx = {
-    user: { async findMany(options) {
+    user: { async findUnique() { return { email: "provider@example.test", isEmailVerified: true, role: "PROVIDER" }; }, async findMany(options) {
       assert.equal(options.where.role, "ADMIN");
       assert.equal(options.where.adminEnabled, true);
       assert.equal(options.where.isEmailVerified, true);
       assert.equal(options.select.adminRoles.where.role.isActive, true);
       return admins;
     } },
+    workEmailNotice: { async upsert({ create }) { emails.push(create); } },
     notification: {
-      async create({ data }) { writes.push(data); },
+      async create({ data }) { writes.push(data); return { id: "notice-" + writes.length }; },
       async createMany({ data }) { writes.push(...data); },
     },
   };
-  return { tx, writes };
+  return { tx, writes, emails };
 }
 const membership = (code, permissions = []) => ({
   role: { code, permissions: permissions.map(code => ({ permission: { code } })) },
@@ -91,13 +93,14 @@ test("soumission : notification du prestataire et seulement des admins habilité
   assert.ok(writes.every(w => w.type === "GENERAL"));
 });
 test("décisions : validation et refus avec motif uniquement adressés au prestataire", async () => {
-  const { tx, writes } = mockTransaction([]);
+  const { tx, writes, emails } = mockTransaction([]);
   await notifyProfileDecision(tx, { id: "p", userId: "provider" }, true);
   await notifyProfileDecision(tx, { id: "p", userId: "provider" }, false, "Précisez votre métier.");
   assert.deepEqual(writes.map(w => w.userId), ["provider", "provider"]);
   assert.equal(writes[0].data.kind, "PROVIDER_PROFILE_APPROVED");
   assert.equal(writes[1].data.kind, "PROVIDER_PROFILE_REJECTED");
   assert.match(writes[1].message, /Précisez votre métier/);
+  assert.deepEqual(emails, [{ eventKey: "PROVIDER_PROFILE_APPROVED:notice-1", kind: "PROVIDER_PROFILE_APPROVED", recipient: "provider@example.test" }]);
 });
 test("les trois chemins d’écriture des missions utilisent le masquage serveur", () => {
   const code = readFileSync(new URL("../backend/src/missions/missions.service.ts", import.meta.url), "utf8");

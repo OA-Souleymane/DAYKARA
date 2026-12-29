@@ -9,8 +9,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Gem,
-  Gift,
   LoaderCircle,
   Mail,
   MapPin,
@@ -36,7 +34,6 @@ import AdminShell from "../../../components/AdminShell";
 import {
   approveAdminProvider,
   getAdminProvider,
-  grantAdminProviderGems,
   rejectAdminProvider,
   type AdminProvider,
 } from "../../../services/admin-providers.service";
@@ -57,17 +54,6 @@ const STATUS_LABELS: Record<
   REJECTED: "Refusé",
 };
 
-const GEM_TYPE_LABELS: Record<
-  string,
-  string
-> = {
-  BONUS: "Bonus",
-  PURCHASE: "Achat",
-  CONSUMPTION: "Consommation",
-  REFUND: "Remboursement",
-  ADJUSTMENT: "Ajustement",
-};
-
 const formatDate = (
   value: string,
 ) =>
@@ -75,19 +61,6 @@ const formatDate = (
     "fr-FR",
     {
       dateStyle: "long",
-    },
-  ).format(
-    new Date(value),
-  );
-
-const formatDateTime = (
-  value: string,
-) =>
-  new Intl.DateTimeFormat(
-    "fr-FR",
-    {
-      dateStyle: "long",
-      timeStyle: "short",
     },
   ).format(
     new Date(value),
@@ -164,42 +137,6 @@ export default function ProviderDetailsPage() {
 
   /*
    * ============================================================
-   * GEMS
-   * ============================================================
-   */
-
-  const [
-    showGemHistory,
-    setShowGemHistory,
-  ] = useState(false);
-
-  const [
-    showGrantGems,
-    setShowGrantGems,
-  ] = useState(false);
-
-  const [
-    gemAmount,
-    setGemAmount,
-  ] = useState("1");
-
-  const [
-    gemReason,
-    setGemReason,
-  ] = useState("");
-
-  const [
-    grantingGems,
-    setGrantingGems,
-  ] = useState(false);
-
-  const [
-    grantGemError,
-    setGrantGemError,
-  ] = useState("");
-
-  /*
-   * ============================================================
    * CHARGEMENT
    * ============================================================
    */
@@ -260,11 +197,6 @@ export default function ProviderDetailsPage() {
   const missions =
     provider
       ?.assignedMissions ??
-    [];
-
-  const gemTransactions =
-    provider
-      ?.gemTransactions ??
     [];
 
   const totalPages =
@@ -375,7 +307,7 @@ export default function ProviderDetailsPage() {
       );
 
       setSuccessMessage(
-        `Le profil de ${provider.user.fullName} a été validé. 3 Gems de bienvenue ont été ajoutés lors de la première validation.`,
+        `Le profil de ${provider.user.fullName} a été validé. La notification de validation a été enregistrée.`,
       );
     } catch (
       value: unknown
@@ -468,132 +400,6 @@ export default function ProviderDetailsPage() {
       );
     } finally {
       setProcessing(
-        false,
-      );
-    }
-  }
-
-  /*
-   * ============================================================
-   * OFFRIR DES GEMS
-   * ============================================================
-   */
-
-  function openGrantGemsDialog() {
-    setGemAmount("1");
-
-    setGemReason("");
-
-    setGrantGemError("");
-
-    setShowGrantGems(
-      true,
-    );
-  }
-
-  function closeGrantGemsDialog() {
-    if (
-      grantingGems
-    ) {
-      return;
-    }
-
-    setShowGrantGems(
-      false,
-    );
-
-    setGrantGemError(
-      "",
-    );
-  }
-
-  async function handleGrantGems() {
-    if (
-      !provider ||
-      grantingGems
-    ) {
-      return;
-    }
-
-    const amount =
-      Number(
-        gemAmount,
-      );
-
-    if (
-      !Number.isInteger(
-        amount,
-      ) ||
-      amount <= 0
-    ) {
-      setGrantGemError(
-        "Veuillez saisir un nombre de Gems supérieur à 0.",
-      );
-
-      return;
-    }
-
-    if (
-      amount > 1000
-    ) {
-      setGrantGemError(
-        "Vous ne pouvez pas offrir plus de 1000 Gems à la fois.",
-      );
-
-      return;
-    }
-
-    try {
-      setGrantingGems(
-        true,
-      );
-
-      setGrantGemError(
-        "",
-      );
-
-      setError("");
-
-      setSuccessMessage(
-        "",
-      );
-
-      const updatedProvider =
-        await grantAdminProviderGems(
-          provider.id,
-          amount,
-          gemReason,
-        );
-
-      setProvider(
-        updatedProvider,
-      );
-
-      setShowGrantGems(
-        false,
-      );
-
-      setSuccessMessage(
-        `${amount} Gem${
-          amount > 1
-            ? "s"
-            : ""
-        } ${
-          amount > 1
-            ? "ont été offertes"
-            : "a été offerte"
-        } à ${provider.user.fullName}.`,
-      );
-    } catch (
-      value: unknown
-    ) {
-      setGrantGemError(
-        value instanceof Error
-          ? value.message
-          : "Impossible d’offrir les Gems.",
-      );
-    } finally {
-      setGrantingGems(
         false,
       );
     }
@@ -720,40 +526,9 @@ export default function ProviderDetailsPage() {
                       }
                     </h1>
 
-                    <button
-                      type="button"
-                      className={`provider-gem-badge ${
-                        (provider.gemBalance ??
-                          0) >
-                        0
-                          ? "provider-gem-badge--active"
-                          : "provider-gem-badge--empty"
-                      }`}
-                      onClick={() =>
-                        setShowGemHistory(
-                          true,
-                        )
-                      }
-                      title="Voir l'historique des Gems"
-                    >
-                      <Gem
-                        size={16}
-                      />
-
-                      <strong>
-                        {provider.gemBalance ??
-                          0}
-                      </strong>
-
-                      <span>
-                        Gem
-                        {(provider.gemBalance ??
-                          0) >
-                        1
-                          ? "s"
-                          : ""}
-                      </span>
-                    </button>
+                    <Link href="/finances/portefeuilles" className="provider-back-link">
+                      <Wallet size={16} /> Portefeuilles
+                    </Link>
                   </div>
 
                   <p>
@@ -1278,31 +1053,12 @@ export default function ProviderDetailsPage() {
 
                 <p className="approve-dialog__text approve-dialog__text--secondary">
                   Après validation, son profil pourra être visible
-                  dans les recherches des clients tant qu’il possède
-                  au moins 1 Gem.
+                  dans les recherches des clients selon les conditions de visibilité et de solde du portefeuille.
                 </p>
 
-                {/* BONUS */}
-
-                <div className="approve-dialog__bonus">
-                  <div className="approve-dialog__bonus-icon">
-                    <Gift
-                      size={20}
-                    />
-                  </div>
-
-                  <div>
-                    <strong>
-                      3 Gems de bienvenue
-                    </strong>
-
-                    <span>
-                      Lors de sa première validation, le prestataire
-                      recevra automatiquement 3 Gems gratuits pour
-                      commencer à être visible sur DAYKARA.
-                    </span>
-                  </div>
-                </div>
+                <p className="approve-dialog__text approve-dialog__text--secondary">
+                  L’essai gratuit reste soumis aux conditions d’éligibilité configurées dans Finances.
+                </p>
 
                 {/* INFOS */}
 
@@ -1412,412 +1168,6 @@ export default function ProviderDetailsPage() {
         )}
 
       {/* ====================================================== */}
-      {/* HISTORIQUE GEMS */}
-      {/* ====================================================== */}
-
-      {provider &&
-        showGemHistory && (
-          <div className="gem-dialog-overlay">
-            <button
-              type="button"
-              className="gem-dialog-backdrop"
-              aria-label="Fermer l'historique des Gems"
-              onClick={() =>
-                setShowGemHistory(
-                  false,
-                )
-              }
-            />
-
-            <div className="gem-dialog">
-              <div className="gem-dialog__header">
-                <div>
-                  <span className="gem-dialog__eyebrow">
-                    Portefeuille Gems
-                  </span>
-
-                  <h2>
-                    Historique des Gems
-                  </h2>
-
-                  <p>
-                    {
-                      provider.user
-                        .fullName
-                    }
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  className="gem-dialog__close"
-                  onClick={() =>
-                    setShowGemHistory(
-                      false,
-                    )
-                  }
-                >
-                  <X
-                    size={20}
-                  />
-                </button>
-              </div>
-
-              <div className="gem-dialog__balance">
-                <div className="gem-dialog__balance-icon">
-                  <Gem
-                    size={27}
-                  />
-                </div>
-
-                <div className="gem-dialog__balance-content">
-                  <span>
-                    Solde actuel
-                  </span>
-
-                  <strong>
-                    {provider.gemBalance ??
-                      0}{" "}
-                    Gem
-                    {(provider.gemBalance ??
-                      0) >
-                    1
-                      ? "s"
-                      : ""}
-                  </strong>
-                </div>
-
-                <button
-                  type="button"
-                  className="gem-grant-button"
-                  onClick={
-                    openGrantGemsDialog
-                  }
-                >
-                  <Gift
-                    size={15}
-                  />
-
-                  Offrir des Gems
-                </button>
-              </div>
-
-              <div className="gem-dialog__history">
-                <div className="gem-dialog__history-title">
-                  <div>
-                    <span>
-                      Historique
-                    </span>
-
-                    <strong>
-                      {
-                        gemTransactions.length
-                      }{" "}
-                      mouvement
-                      {gemTransactions.length >
-                      1
-                        ? "s"
-                        : ""}
-                    </strong>
-                  </div>
-                </div>
-
-                {gemTransactions.length ===
-                0 ? (
-                  <div className="gem-history-empty">
-                    <div className="gem-history-empty__icon">
-                      <Gem
-                        size={28}
-                      />
-                    </div>
-
-                    <strong>
-                      Aucun mouvement
-                    </strong>
-
-                    <p>
-                      Ce prestataire n’a encore aucune transaction
-                      Gem.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="gem-history-list">
-                    {gemTransactions.map(
-                      (
-                        transaction,
-                      ) => {
-                        const isPositive =
-                          transaction.amount >
-                          0;
-
-                        const amount =
-                          Math.abs(
-                            transaction.amount,
-                          );
-
-                        return (
-                          <article
-                            key={
-                              transaction.id
-                            }
-                            className="gem-history-item"
-                          >
-                            <div
-                              className={`gem-history-item__icon ${
-                                isPositive
-                                  ? "gem-history-item__icon--positive"
-                                  : "gem-history-item__icon--negative"
-                              }`}
-                            >
-                              <Gem
-                                size={17}
-                              />
-                            </div>
-
-                            <div className="gem-history-item__content">
-                              <div className="gem-history-item__top">
-                                <div className="gem-history-item__details">
-                                  <strong>
-                                    {GEM_TYPE_LABELS[
-                                      transaction.type
-                                    ] ??
-                                      transaction.type}
-                                  </strong>
-
-                                  <p>
-                                    {transaction.description ||
-                                      "Transaction Gem"}
-                                  </p>
-                                </div>
-
-                                <span
-                                  className={`gem-history-item__amount ${
-                                    isPositive
-                                      ? "gem-history-item__amount--positive"
-                                      : "gem-history-item__amount--negative"
-                                  }`}
-                                >
-                                  {isPositive
-                                    ? "+"
-                                    : "-"}
-                                  {
-                                    amount
-                                  }{" "}
-                                  Gem
-                                  {amount >
-                                  1
-                                    ? "s"
-                                    : ""}
-                                </span>
-                              </div>
-
-                              <time>
-                                {formatDateTime(
-                                  transaction.createdAt,
-                                )}
-                              </time>
-                            </div>
-                          </article>
-                        );
-                      },
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-      {/* ====================================================== */}
-      {/* OFFRIR DES GEMS */}
-      {/* ====================================================== */}
-
-      {provider &&
-        showGrantGems && (
-          <div className="gem-grant-dialog-overlay">
-            <button
-              type="button"
-              className="gem-grant-dialog-backdrop"
-              aria-label="Fermer"
-              onClick={
-                closeGrantGemsDialog
-              }
-            />
-
-            <div className="gem-grant-dialog">
-              <div className="gem-grant-dialog__header">
-                <div className="gem-grant-dialog__icon">
-                  <Gift
-                    size={22}
-                  />
-                </div>
-
-                <div className="gem-grant-dialog__title-box">
-                  <h2>
-                    Offrir des Gems
-                  </h2>
-
-                  <p>
-                    {
-                      provider.user
-                        .fullName
-                    }
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  className="gem-grant-dialog__close"
-                  onClick={
-                    closeGrantGemsDialog
-                  }
-                  disabled={
-                    grantingGems
-                  }
-                >
-                  <X
-                    size={19}
-                  />
-                </button>
-              </div>
-
-              <div className="gem-grant-current-balance">
-                <Gem
-                  size={18}
-                />
-
-                <span>
-                  Solde actuel :
-                </span>
-
-                <strong>
-                  {provider.gemBalance ??
-                    0}{" "}
-                  Gem
-                  {(provider.gemBalance ??
-                    0) >
-                  1
-                    ? "s"
-                    : ""}
-                </strong>
-              </div>
-
-              <div className="gem-grant-form">
-                <label className="gem-grant-field">
-                  <span>
-                    Nombre de Gems
-                  </span>
-
-                  <input
-                    type="number"
-                    min={1}
-                    max={1000}
-                    step={1}
-                    value={
-                      gemAmount
-                    }
-                    onChange={(
-                      event,
-                    ) =>
-                      setGemAmount(
-                        event.target
-                          .value,
-                      )
-                    }
-                    disabled={
-                      grantingGems
-                    }
-                    placeholder="Ex. 5"
-                  />
-                </label>
-
-                <label className="gem-grant-field">
-                  <span>
-                    Motif
-                  </span>
-
-                  <textarea
-                    value={
-                      gemReason
-                    }
-                    onChange={(
-                      event,
-                    ) =>
-                      setGemReason(
-                        event.target
-                          .value,
-                      )
-                    }
-                    disabled={
-                      grantingGems
-                    }
-                    rows={4}
-                    placeholder="Ex. Bonus exceptionnel, geste commercial..."
-                  />
-                </label>
-
-                {grantGemError && (
-                  <div className="gem-grant-error">
-                    <AlertCircle
-                      size={17}
-                    />
-
-                    <span>
-                      {
-                        grantGemError
-                      }
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="gem-grant-dialog__footer">
-                <button
-                  type="button"
-                  className="gem-grant-cancel-button"
-                  onClick={
-                    closeGrantGemsDialog
-                  }
-                  disabled={
-                    grantingGems
-                  }
-                >
-                  Annuler
-                </button>
-
-                <button
-                  type="button"
-                  className="gem-grant-submit-button"
-                  onClick={() =>
-                    void handleGrantGems()
-                  }
-                  disabled={
-                    grantingGems
-                  }
-                >
-                  {grantingGems ? (
-                    <>
-                      <LoaderCircle
-                        size={17}
-                        className="provider-loading__icon"
-                      />
-
-                      Envoi...
-                    </>
-                  ) : (
-                    <>
-                      <Gift
-                        size={17}
-                      />
-
-                      Offrir les Gems
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
     </AdminShell>
   );
 }

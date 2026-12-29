@@ -45,7 +45,11 @@ function categoryKey(value: string) {
 export function matchesProfession(category: string, provider: { category: string; jobTitle: string }) {
   const key = categoryKey(category);
   if (!key || ["autre", "autres", "services", "coordonnees masquees"].includes(key)) return false;
-  return [provider.category, provider.jobTitle].some(value => categoryKey(value) === key);
+  // La catégorie professionnelle validée prévaut sur le titre libre.
+  // Les anciennes fiches génériques utilisent le métier validé comme repli.
+  const approvedCategory = categoryKey(provider.category);
+  if (approvedCategory && !["autre", "autres", "services"].includes(approvedCategory)) return approvedCategory === key;
+  return categoryKey(provider.jobTitle) === key;
 }
 export async function notifyMatchingProviders(tx: Prisma.TransactionClient, mission: { id: string; category: string }) {
   // A category match does not grant eligibility: wallet/active-work checks remain in accept.

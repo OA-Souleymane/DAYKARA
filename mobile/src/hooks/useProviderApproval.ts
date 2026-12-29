@@ -8,7 +8,7 @@ import {
 } from "../services/provider-profile-completion";
 
 export type ProviderApprovalCheck = ProviderApprovalStatus | "checking" | "error";
-type Check = { id: string; status: ProviderApprovalCheck; error?: string };
+type Check = { id: string; status: ProviderApprovalCheck; error?: string; profession?: { category: string; jobTitle: string } };
 
 export function useProviderApproval() {
   const { user, loading, isLoggedIn } = useAuth();
@@ -24,7 +24,7 @@ export function useProviderApproval() {
     let current = true;
     setCheck({ id, status: "checking" });
     void getMyProviderProfileOrNull().then(profile => {
-      if (current) setCheck({ id, status: getProviderApprovalStatus(profile) });
+      if (current) setCheck({ id, status: getProviderApprovalStatus(profile), profession: profile ? { category: profile.category, jobTitle: profile.jobTitle } : undefined });
     }).catch(error => {
       if (current) setCheck({
         id,
@@ -42,5 +42,5 @@ export function useProviderApproval() {
   }, [id]);
 
   const status: ProviderApprovalCheck = id && check?.id === id ? check?.status ?? "checking" : "checking";
-  return { status, error: check?.id === id ? check?.error : undefined, reload };
+  return { status, profession: check?.id === id ? check?.profession : undefined, error: check?.id === id ? check?.error : undefined, reload };
 }

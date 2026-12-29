@@ -1,5 +1,5 @@
 import { protectMissionText, readPrivateWorkText, mergePrivateWorkText } from "./mission-contact-policy";
-import { notifyWork, notifyWorkAccepted, notifyMatchingProviders } from "../notifications/work-notices";
+import { notifyWork, notifyWorkAccepted, notifyMatchingProviders, matchesProfession } from "../notifications/work-notices";
 import { getMissionCategoryFilters } from "./mission-category-filter";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { normalizeMissionPhoto, missionPhotoMetadata, type MissionPhotoUpload } from "./mission-photo";
@@ -700,6 +700,7 @@ async findMyMissions(
     return this.operations.runTransaction(async tx => {
       const p = await this.provider(tx, userId, true);
       const m = await this.mission(tx, missionId);
+      if (!matchesProfession(m.category, p)) throw new ForbiddenException({ code: "MISSION_PROFESSION_MISMATCH", message: "Cette mission ne correspond pas à votre métier validé." });
       const { snapshot, minimumWalletBalance, freeTrialAvailable } = await this.pricing(tx, m.budget, p.freeTrialUsedAt, useFreeTrial);
       const wallet = await this.operations.getOrCreateWallet(tx, p.id);
       const active = await tx.providerActiveWork.findUnique({ where: { providerId: p.id } });
@@ -732,6 +733,7 @@ async findMyMissions(
       const m = await this.mission(tx, missionId);
       const alreadyAccepted = m.assignedProviderId === p.id && (m.status === MissionStatus.IN_PROGRESS || m.status === MissionStatus.COMPLETED);
       if (!alreadyAccepted) {
+        if (!matchesProfession(m.category, p)) throw new ForbiddenException({ code: "MISSION_PROFESSION_MISMATCH", message: "Cette mission ne correspond pas à votre métier validé." });
         if (m.status !== MissionStatus.PUBLISHED || m.assignedProviderId || m.clientId === userId) throw new ConflictException("Mission indisponible.");
         const { snapshot, minimumWalletBalance } = await this.pricing(tx, m.budget, p.freeTrialUsedAt, useFreeTrial);
         await this.operations.createActiveWork(tx, p.id, { missionId });
