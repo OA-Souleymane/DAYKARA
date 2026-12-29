@@ -1,4 +1,5 @@
 import { vulcanisateurProviderMatches } from "../search/category-aliases";
+import { notifyProfileSubmitted } from "./profile-notifications";
 import {
   BadRequestException,
   ForbiddenException,
@@ -171,7 +172,9 @@ export class ProvidersService {
       );
     }
 
-    return this.prisma.providerProfile.create({
+    this.assertCompleteProfile(dto);
+    return this.prisma.$transaction(async tx => {
+    const created = await tx.providerProfile.create({
       data: {
         userId,
 
@@ -239,6 +242,15 @@ export class ProvidersService {
         },
       },
     });
+    await notifyProfileSubmitted(tx, created);
+    return created;
+    });
+  }
+
+  private assertCompleteProfile(profile: { jobTitle: string; category: string; city: string }) {
+    if (![profile.jobTitle, profile.category, profile.city].every(value => typeof value === "string" && value.trim().length >= 2)) {
+      throw new BadRequestException("Renseignez le métier, la catégorie et la ville.");
+    }
   }
 
   /*
@@ -291,8 +303,9 @@ export class ProvidersService {
     userId: string,
     dto: UpdateProviderDto,
   ) {
+    return this.prisma.$transaction(async tx => {
     const profile =
-      await this.prisma.providerProfile.findUnique({
+      await tx.providerProfile.findUnique({
         where: {
           userId,
         },
@@ -309,11 +322,16 @@ export class ProvidersService {
      * toute correction le replace
      * automatiquement en attente.
      */
-    const shouldResetVerification =
-      profile.verificationStatus ===
-      ProviderVerificationStatus.REJECTED;
+    this.assertCompleteProfile({
+      jobTitle: dto.jobTitle === undefined ? profile.jobTitle : dto.jobTitle,
+      category: dto.category === undefined ? profile.category : dto.category,
+      city: dto.city === undefined ? profile.city : dto.city,
+    });
+    const wasIncomplete = ![profile.jobTitle, profile.category, profile.city].every(v => v.trim().length >= 2);
+    const shouldResetVerification = wasIncomplete ||
+      profile.verificationStatus === ProviderVerificationStatus.REJECTED;
 
-    return this.prisma.providerProfile.update({
+    const updated = await tx.providerProfile.update({
       where: {
         userId,
       },
@@ -425,6 +443,9 @@ export class ProvidersService {
         },
       },
     });
+    if (shouldResetVerification) await notifyProfileSubmitted(tx, updated);
+    return updated;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   /*

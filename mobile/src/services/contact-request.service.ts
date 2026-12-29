@@ -69,6 +69,7 @@ export type ContactRequestProvider = {
 };
 
 export type ContactRequest = {
+  privateText?: Partial<Record<"title" | "description" | "city" | "district", string>> | null;
   id: string;
 
   providerId: string;

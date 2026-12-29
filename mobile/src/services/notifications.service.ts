@@ -1,7 +1,7 @@
 import { API_URL } from '../config/api.config';
 import { getToken } from './auth.storage';
 
-export type Notification = { id: string; type: string; title: string; message: string; readAt: string | null; createdAt: string };
+export type Notification = { id: string; type: string; title: string; message: string; readAt: string | null; createdAt: string; data?: { kind?: string; missionId?: string; contactRequestId?: string; providerId?: string } | null };
 export type NotificationList = { notifications: Notification[]; unreadCount: number };
 async function request<T>(path: string, method = 'GET', signal?: AbortSignal): Promise<T> {
   const token = await getToken();

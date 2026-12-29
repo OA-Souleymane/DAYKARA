@@ -1,5 +1,7 @@
+import { protectMissionText, readPrivateWorkText, mergePrivateWorkText } from "./mission-contact-policy";
+import { notifyWork, notifyWorkAccepted, notifyMatchingProviders } from "../notifications/work-notices";
 import { getMissionCategoryFilters } from "./mission-category-filter";
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { normalizeMissionPhoto, missionPhotoMetadata, type MissionPhotoUpload } from "./mission-photo";
 import {
   BadRequestException,
@@ -109,9 +111,14 @@ export class MissionsService {
       );
     }
 
+    const { publicText, original } = protectMissionText({
+      title: dto.title.trim(), description: dto.description.trim(), category: dto.category.trim(),
+      city: dto.city.trim(), district: dto.district?.trim() || null,
+    });
     const photo = upload ? await normalizeMissionPhoto(upload) : undefined;
     const id = randomUUID();
-    return this.prisma.mission.create({
+    return this.operations.runTransaction(async tx => {
+    const mission = await tx.mission.create({
       data: {
         id,
         ...(photo ? {
@@ -120,21 +127,8 @@ export class MissionsService {
         } : {}),
         clientId: userId,
 
-        title:
-          dto.title.trim(),
-
-        category:
-          dto.category.trim(),
-
-        city:
-          dto.city.trim(),
-
-        district:
-          dto.district?.trim() ||
-          null,
-
-        description:
-          dto.description.trim(),
+        ...publicText,
+        ...(original ? { privateText: { create: { original } } } : {}),
 
         budget:
           dto.budget ?? null,
@@ -146,6 +140,9 @@ export class MissionsService {
       include:
         this.missionInclude,
     });
+    await notifyMatchingProviders(tx, mission);
+    return mission;
+    });
   }
 
   // Publication sans JWT ni création de compte. Les coordonnées restent
@@ -156,8 +153,8 @@ export class MissionsService {
     const email = dto.guestEmail?.trim().toLowerCase() || null;
     const title = dto.title?.trim(), category = dto.category?.trim(), city = dto.city?.trim();
     const description = dto.description?.trim();
-    if (!fullName || fullName.length < 2 || fullName.length > 120 || (!phone && !email)) {
-      throw new BadRequestException("Renseignez votre nom et un téléphone ou une adresse email.");
+    if (!fullName || fullName.length < 2 || fullName.length > 120) {
+      throw new BadRequestException("Renseignez votre nom.");
     }
     if (phone && !/^\+?\d{8,15}$/.test(phone)) throw new BadRequestException("Numéro de téléphone invalide.");
     if (!title || title.length < 3 || !category || !city || !description || description.length < 20) {
@@ -171,6 +168,9 @@ export class MissionsService {
         new Set(dto.documentIds).size !== types.length) {
       throw new BadRequestException("Veuillez accepter les deux documents juridiques client.");
     }
+    const { publicText, original } = protectMissionText({ title, category, city, description, district: dto.district?.trim() || null });
+    const guestAccessToken = randomBytes(32).toString("hex");
+    const trackingHash = createHash("sha256").update(guestAccessToken).digest("hex");
     const photo = upload ? await normalizeMissionPhoto(upload) : undefined;
     const id = randomUUID();
     return this.operations.runTransaction(async tx => {
@@ -186,18 +186,18 @@ export class MissionsService {
       }
       // Complément persistant à la limitation IP : 3 missions par heure
       // pour chacun des moyens de contact renseignés.
-      const recent = await tx.missionGuest.count({
+      const recent = phone || email ? await tx.missionGuest.count({
         where: {
           createdAt: { gte: new Date(Date.now() - 60 * 60_000) },
           OR: [...(phone ? [{ phone }] : []), ...(email ? [{ email }] : [])],
         },
-      });
+      }) : 0;
       if (recent >= 3) throw new HttpException("Vous avez publié plusieurs missions récemment. Réessayez plus tard.", HttpStatus.TOO_MANY_REQUESTS);
       const mission = await tx.mission.create({
         data: {
-          id, title, category, city, district: dto.district?.trim() || null,
-          description, budget: dto.budget, status: MissionStatus.PUBLISHED,
-          guest: { create: { fullName, phone, email } },
+          id, ...publicText, budget: dto.budget, status: MissionStatus.PUBLISHED,
+          guest: { create: { fullName, phone, email, trackingHash } },
+          ...(original ? { privateText: { create: { original } } } : {}),
           ...(photo ? {
             ...missionPhotoMetadata(id, photo),
             photo: { create: { data: new Uint8Array(photo.data) } },
@@ -208,7 +208,46 @@ export class MissionsService {
       await tx.guestLegalAcceptance.createMany({
         data: publications.map(p => ({ missionId: id, documentId: p.documentId })),
       });
-      return this.publicMission(mission);
+      await notifyMatchingProviders(tx, mission);
+      return { ...this.publicMission(mission), guestAccessToken };
+    });
+  }
+
+  private guestTokenHash(token: string | undefined) {
+    if (!token || !/^[a-f0-9]{64}$/.test(token)) throw new NotFoundException("Suivi invité introuvable.");
+    return createHash("sha256").update(token).digest("hex");
+  }
+
+  async guestStatus(missionId: string, token: string | undefined) {
+    const guest = await this.prisma.missionGuest.findFirst({
+      where: { missionId, trackingHash: this.guestTokenHash(token) },
+      select: { phone: true, email: true, otherContact: true, mission: { select: { id: true, title: true, status: true, assignedProviderId: true, privateText: { select: { id: true } } } } },
+    });
+    if (!guest) throw new NotFoundException("Suivi invité introuvable.");
+    const { id, title, status, assignedProviderId } = guest.mission;
+    return { id, title, status, needsContact: status === MissionStatus.IN_PROGRESS && !!assignedProviderId && !guest.phone && !guest.email && !guest.otherContact && !guest.mission.privateText };
+  }
+
+  async submitGuestContact(missionId: string, token: string | undefined, contact: string) {
+    const trackingHash = this.guestTokenHash(token);
+    const value = typeof contact === "string" ? contact.trim() : "";
+    if (value.length < 3 || value.length > 500) throw new BadRequestException("Renseignez un moyen de contact (3 à 500 caractères).");
+    return this.operations.runTransaction(async tx => {
+      const guest = await tx.missionGuest.findFirst({
+        where: { missionId, trackingHash },
+        select: { phone: true, email: true, otherContact: true, mission: { select: { status: true, assignedProvider: { select: { userId: true } } } } },
+      });
+      if (!guest) throw new NotFoundException("Suivi invité introuvable.");
+      if (guest.mission.status !== MissionStatus.IN_PROGRESS || !guest.mission.assignedProvider) throw new ConflictException("La mission doit être acceptée et en cours.");
+      if (guest.phone || guest.email || guest.otherContact) throw new ConflictException("Des coordonnées sont déjà enregistrées.");
+      const updated = await tx.missionGuest.updateMany({
+        where: { missionId, trackingHash, phone: null, email: null, otherContact: null, mission: { status: MissionStatus.IN_PROGRESS } },
+        data: { otherContact: value },
+      });
+      if (updated.count !== 1) throw new ConflictException("Les coordonnées ont déjà été enregistrées ou la mission a changé.");
+      await notifyWork(tx, guest.mission.assignedProvider.userId, "GUEST_CONTACT_ADDED",
+        "Coordonnées du client disponibles", "Le client a ajouté un moyen de contact. Ouvrez votre mission pour le consulter.", { missionId });
+      return { message: "Vos coordonnées ont été transmises au prestataire." };
     });
   }
 
@@ -681,7 +720,7 @@ async findMyMissions(
     }
     const guest = await tx.missionGuest.findUnique({
       where: { missionId: mission.id },
-      select: { fullName: true, phone: true, email: true },
+      select: { fullName: true, phone: true, email: true, otherContact: true },
     });
     if (!guest) throw new NotFoundException("Coordonnées du client invité introuvables.");
     return { id: null, ...guest };
@@ -698,11 +737,14 @@ async findMyMissions(
         await this.operations.createActiveWork(tx, p.id, { missionId });
         await this.operations.reserveCommission(tx, p.id, snapshot.commissionAmount, minimumWalletBalance, snapshot.usesFreeTrial, { missionId });
         await tx.mission.update({ where: { id: missionId }, data: { ...snapshot, assignedProviderId: p.id, status: MissionStatus.IN_PROGRESS } });
+        const guest = m.clientId ? null : await tx.missionGuest.findUnique({ where: { missionId }, select: { email: true } });
+        await notifyWorkAccepted(tx, { clientId: m.clientId, guestEmail: guest?.email, missionId });
       }
       const mission = await this.mission(tx, missionId);
       const wallet = await this.operations.getOrCreateWallet(tx, p.id);
       const clientContact = await this.missionClientContact(tx, mission);
-      return { message: alreadyAccepted ? "Mission déjà acceptée." : "Mission acceptée. Aucun débit définitif.", alreadyAccepted, mission, clientContact, missionsDone: p.missionsDone, balance: wallet.balance, reservedBalance: wallet.reservedBalance, availableBalance: wallet.balance - wallet.reservedBalance };
+      const privateText = readPrivateWorkText((await tx.workPrivateText.findUnique({ where: { missionId }, select: { original: true } }))?.original);
+      return { message: alreadyAccepted ? "Mission déjà acceptée." : "Mission acceptée. Aucun débit définitif.", alreadyAccepted, mission, clientContact, privateText, missionsDone: p.missionsDone, balance: wallet.balance, reservedBalance: wallet.reservedBalance, availableBalance: wallet.balance - wallet.reservedBalance };
     });
   }
 
@@ -725,11 +767,14 @@ async findMyMissions(
 
 
   async getMissionContact(missionId: string, userId: string) {
-    const p = await this.provider(this.prisma, userId);
-    const m = await this.mission(this.prisma, missionId);
-    if (m.assignedProviderId !== p.id || (m.status !== MissionStatus.IN_PROGRESS && m.status !== MissionStatus.COMPLETED)) throw new ForbiddenException("Coordonnées indisponibles.");
-    const client = await this.missionClientContact(this.prisma, m);
-    return { missionId, client };
+    return this.operations.runTransaction(async tx => {
+      const p = await this.provider(tx, userId);
+      const m = await this.mission(tx, missionId);
+      if (m.assignedProviderId !== p.id || (m.status !== MissionStatus.IN_PROGRESS && m.status !== MissionStatus.COMPLETED)) throw new ForbiddenException("Coordonnées indisponibles.");
+      const client = await this.missionClientContact(tx, m);
+      const privateText = readPrivateWorkText((await tx.workPrivateText.findUnique({ where: { missionId }, select: { original: true } }))?.original);
+      return { missionId, client, privateText };
+    });
   }
 
   async getPhoto(missionId: string, version?: string) {
@@ -756,6 +801,16 @@ async findMyMissions(
     return this.operations.runTransaction(async tx => {
       const m = await this.mission(tx, missionId);
       checkEditable(m);
+      const stored = await tx.workPrivateText.findUnique({ where: { missionId }, select: { original: true } });
+      const merged = mergePrivateWorkText({
+        title: m.title, description: m.description, category: m.category, city: m.city, district: m.district,
+      }, stored?.original, {
+        title: dto.title?.trim(), description: dto.description?.trim(), category: dto.category?.trim(),
+        city: dto.city?.trim(), district: dto.district === undefined ? undefined : dto.district?.trim() || null,
+      });
+      const { publicText, original } = protectMissionText(merged);
+      if (original) await tx.workPrivateText.upsert({ where: { missionId }, create: { missionId, original }, update: { original } });
+      else if (stored) await tx.workPrivateText.deleteMany({ where: { missionId } });
       if (dto.removePhoto) await tx.missionPhoto.deleteMany({ where: { missionId } });
       if (photo) await tx.missionPhoto.upsert({
         where: { missionId },
@@ -765,9 +820,7 @@ async findMyMissions(
       return tx.mission.update({
         where: { id: missionId },
         data: {
-          title: dto.title?.trim(), category: dto.category?.trim(), city: dto.city?.trim(),
-          district: dto.district === undefined ? undefined : dto.district?.trim() || null,
-          description: dto.description?.trim(), budget: dto.budget,
+          ...publicText, budget: dto.budget,
           ...(photo ? missionPhotoMetadata(missionId, photo) : dto.removePhoto ?
             { imageUrl: null, imageSize: null, imageWidth: null, imageHeight: null } : {}),
         },

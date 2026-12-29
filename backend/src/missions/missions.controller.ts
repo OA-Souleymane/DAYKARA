@@ -1,5 +1,6 @@
+import { GuestContactDto } from "./dto/guest-contact.dto";
 import { LegalDocumentsGuard } from "../legal-documents/legal-documents.guard";
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards, BadRequestException, Header, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards, BadRequestException, Header, Headers, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { MISSION_PHOTO_UPLOAD_LIMIT, type MissionPhotoUpload } from "./mission-photo";
 import { AuthGuard } from "@nestjs/passport";
@@ -25,10 +26,23 @@ export class MissionsController {
   }
 
   @Post("guest")
+  @Header("Cache-Control", "no-store")
   @UseGuards(GuestMissionRateGuard)
   @UseInterceptors(FileInterceptor("photo", { limits: { fileSize: MISSION_PHOTO_UPLOAD_LIMIT, files: 1, fields: 10, fieldSize: 16 * 1024, parts: 12 } }))
   createGuest(@Body() dto: CreateGuestMissionDto, @UploadedFile() photo?: MissionPhotoUpload) {
     return this.missionsService.createGuest(dto, photo);
+  }
+
+  @Get("guest/:id/status")
+  @Header("Cache-Control", "no-store")
+  guestStatus(@Param("id") id: string, @Headers("authorization") authorization?: string) {
+    return this.missionsService.guestStatus(id, authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined);
+  }
+
+  @Patch("guest/:id/contact")
+  @Header("Cache-Control", "no-store")
+  guestContact(@Param("id") id: string, @Headers("authorization") authorization: string | undefined, @Body() dto: GuestContactDto) {
+    return this.missionsService.submitGuestContact(id, authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined, dto.contact);
   }
 
   @Get("my")
@@ -50,6 +64,7 @@ export class MissionsController {
   }
 
   @Patch(":id/accept")
+  @Header("Cache-Control", "no-store")
   @UseGuards(AuthGuard("jwt"), LegalDocumentsGuard)
   acceptMission(@Param("id") id: string, @Req() request: AuthenticatedRequest, @Body() dto: AcceptMissionDto) {
     if (dto?.useFreeTrial !== undefined && typeof dto.useFreeTrial !== "boolean") throw new BadRequestException("Choix invalide.");
@@ -57,6 +72,7 @@ export class MissionsController {
   }
 
   @Get(":id/contact")
+  @Header("Cache-Control", "no-store")
   @UseGuards(AuthGuard("jwt"))
   getMissionContact(@Param("id") id: string, @Req() request: AuthenticatedRequest) {
     return this.missionsService.getMissionContact(id, request.user.id);

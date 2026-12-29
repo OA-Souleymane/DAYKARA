@@ -34,6 +34,8 @@ import { useAuth } from "../../context/AuthContext";
 
 import { useNotifications } from "../../context/NotificationsContext";
 
+import type { Notification } from "../../services/notifications.service";
+
 const logo = require("../../../assets/images/logoApp.png");
 
 const COLORS = {
@@ -60,6 +62,20 @@ type DialogType =
   | "LOGOUT"
   | null;
 
+function notificationDestination(item: Notification, role?: string): string | undefined {
+  const data = item.data;
+  if (!data) return;
+  const uuid = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+  if (role === "PROVIDER") {
+    if (["PROVIDER_PROFILE_APPROVED", "PROVIDER_PROFILE_REJECTED", "PROVIDER_PROFILE_SUBMITTED"].includes(data.kind ?? "")) return "/(tabs)/profile";
+    if (["MATCHING_MISSION_PUBLISHED", "GUEST_CONTACT_ADDED"].includes(data.kind ?? "") && uuid(data.missionId)) return `/(tabs)/mission/${data.missionId}`;
+    if (data.kind === "CONTACT_REQUEST_RECEIVED" && uuid(data.contactRequestId)) return `/(tabs)/mission/demande/${data.contactRequestId}`;
+  }
+  if (role === "CLIENT") {
+    if (data.kind === "MISSION_ACCEPTED" && uuid(data.missionId)) return `/mes-prestations/${data.missionId}?type=mission`;
+    if (data.kind === "CONTACT_REQUEST_ACCEPTED" && uuid(data.contactRequestId)) return `/mes-prestations/${data.contactRequestId}?type=direct`;
+  }
+}
 export default function AppTopBar({
   title,
   isHome = false,
@@ -68,8 +84,9 @@ export default function AppTopBar({
     useState<DialogType>(null);
 
   const { user, isLoggedIn, logoutUser } = useAuth();
-  const { list, hidden, reason, loading, error, refresh, mark } = useNotifications();
-  useEffect(() => { if (dialog === "NOTIFICATIONS" && isLoggedIn) void refresh(); }, [dialog, isLoggedIn, refresh]);
+  const { list, hidden, reason, loading, error, refresh, mark, guestSnapshot, refreshGuest, markGuest } = useNotifications();
+  useEffect(() => { if (dialog === "NOTIFICATIONS") { if (isLoggedIn) void refresh(); else void refreshGuest(); } }, [dialog, isLoggedIn, refresh, refreshGuest]);
+  const unreadCount = isLoggedIn ? list.unreadCount : guestSnapshot.unread;
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
 
@@ -188,7 +205,7 @@ export default function AppTopBar({
               strokeWidth={1.9}
               color={COLORS.dark}
             />
-            {isLoggedIn && list.unreadCount > 0 && <View style={styles.unreadBadge}><Text style={styles.unreadText}>{list.unreadCount > 99 ? "99+" : list.unreadCount}</Text></View>}
+            {unreadCount > 0 && <View style={styles.unreadBadge}><Text style={styles.unreadText}>{unreadCount > 99 ? "99+" : unreadCount}</Text></View>}
           </TouchableOpacity>
         </View>
         {isLoggedIn && user?.role === "PROVIDER" && hidden && <View style={styles.hiddenBanner}>
@@ -327,7 +344,15 @@ export default function AppTopBar({
               Notifications
             </Text>
 
-            {!isLoggedIn ? <View style={styles.notificationEmpty}><Text style={styles.emptyText}>Connectez-vous pour consulter vos notifications.</Text><TouchableOpacity onPress={() => navigateTo("/login")}><Text style={styles.notificationAction}>Se connecter</Text></TouchableOpacity></View> : <>
+            {!isLoggedIn ? <View style={styles.notificationEmpty}>
+              {!!guestSnapshot.error && <Text style={styles.hiddenText}>{guestSnapshot.error}</Text>}
+              {guestSnapshot.notices.length === 0 ? <Text style={styles.emptyText}>Aucune mission acceptée sur cet appareil.</Text> : <ScrollView style={{maxHeight: 270}}>
+                {guestSnapshot.notices.map(item => <TouchableOpacity key={item.id} style={styles.notificationRow} onPress={() => { void markGuest(item.id); navigateTo("/(tabs)/mission"); }}>
+                  <Text style={styles.emptyTitle}>Votre mission a été acceptée</Text>
+                  <Text style={styles.emptyText}>{item.title}</Text>
+                  <Text style={styles.notificationAction}>{item.needsContact ? "Renseigner mes coordonnées" : "Suivre ma mission"}</Text>
+                </TouchableOpacity>)}
+              </ScrollView>}<TouchableOpacity onPress={() => navigateTo("/(tabs)/mission")}><Text style={styles.notificationAction}>Suivre mes missions sans compte</Text></TouchableOpacity><TouchableOpacity onPress={() => navigateTo("/login")}><Text style={styles.notificationAction}>Se connecter</Text></TouchableOpacity></View> : <>
               <View style={{flexDirection: "row", justifyContent: "space-between", marginVertical: 12}}>
                 <TouchableOpacity onPress={() => void refresh()}><Text style={styles.notificationAction}>Actualiser</Text></TouchableOpacity>
                 {list.unreadCount > 0 && <TouchableOpacity onPress={() => void mark()}><Text style={styles.notificationAction}>Tout marquer comme lu</Text></TouchableOpacity>}
@@ -336,11 +361,13 @@ export default function AppTopBar({
               {loading && <ActivityIndicator color={COLORS.primary}/>}
               <ScrollView style={{maxHeight: 360}}>
                 {!loading && !error && list.notifications.length === 0 && <Text style={styles.emptyText}>Aucune notification.</Text>}
-                {list.notifications.map(item => <TouchableOpacity key={item.id} disabled={!!item.readAt} onPress={() => void mark(item.id)} style={[styles.notificationRow, !item.readAt && {backgroundColor: COLORS.light}]}>
+                {list.notifications.map(item => {
+                  const destination = notificationDestination(item, user?.role);
+                  return <TouchableOpacity key={item.id} disabled={!!item.readAt && !destination} onPress={() => { if (!item.readAt) void mark(item.id); if (destination) navigateTo(destination); }} style={[styles.notificationRow, !item.readAt && {backgroundColor: COLORS.light}]}>
                   <Text style={styles.emptyTitle}>{item.title}{!item.readAt ? " •" : ""}</Text>
                   <Text style={{color: COLORS.dark, fontSize: 13, marginTop: 5}}>{item.message}</Text>
-                  <Text style={{color: COLORS.muted, fontSize: 11, marginTop: 7}}>{new Date(item.createdAt).toLocaleString("fr-FR")}{!item.readAt ? " · Marquer comme lue" : ""}</Text>
-                </TouchableOpacity>)}
+                  <Text style={{color: COLORS.muted, fontSize: 11, marginTop: 7}}>{new Date(item.createdAt).toLocaleString("fr-FR")}{destination ? " · Ouvrir" : !item.readAt ? " · Marquer comme lue" : ""}</Text>
+                </TouchableOpacity>; })}
               </ScrollView>
             </>}
           </View>

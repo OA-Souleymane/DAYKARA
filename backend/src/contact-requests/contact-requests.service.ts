@@ -1,3 +1,5 @@
+import { protectMissionText, readPrivateWorkText } from "../missions/mission-contact-policy";
+import { notifyWork, notifyWorkAccepted } from "../notifications/work-notices";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { CancellationRequestStatus, CommissionStatus, ContactRequestStatus, LegalDocumentType, Prisma, ProviderVerificationStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -44,6 +46,15 @@ export class ContactRequestsService {
     const visible = r.status === ContactRequestStatus.ACCEPTED || r.status === ContactRequestStatus.COMPLETED;
     return { ...r, guestPhone: visible ? r.guestPhone : null, guestEmail: visible ? r.guestEmail : null,
       client: r.client ? { ...r.client, phone: visible ? r.client.phone : null, email: visible ? r.client.email : null } : null };
+  }
+
+  private async withPrivateText(tx: Prisma.TransactionClient, r: Awaited<ReturnType<ContactRequestsService["request"]>>) {
+    const safe = this.safe(r);
+    if (r.status !== ContactRequestStatus.ACCEPTED && r.status !== ContactRequestStatus.COMPLETED) return safe;
+    const privateText = readPrivateWorkText((await tx.workPrivateText.findUnique({
+      where: { contactRequestId: r.id }, select: { original: true },
+    }))?.original);
+    return { ...safe, privateText };
   }
 
   private async pricing(tx: Prisma.TransactionClient, budget: number | null, usedAt: Date | null, useFreeTrial = false) {
@@ -114,13 +125,16 @@ export class ContactRequestsService {
         }
         guestDocumentIds = publications.map(publication => publication.documentId);
       }
-      const contactRequest = await tx.contactRequest.create({ data: { providerId, clientId: data.clientId || null, guestName: data.clientId ? null : data.guestName?.trim() || null, guestPhone: data.clientId ? null : data.guestPhone?.trim() || null, guestEmail: data.clientId ? null : data.guestEmail?.trim() || null, title, description, city: data.city?.trim() || null, district: data.district?.trim() || null, budget: data.budget ?? null }, include: this.include });
+      const { publicText, original } = protectMissionText({ title, description, city: data.city?.trim() || null, district: data.district?.trim() || null });
+      const contactRequest = await tx.contactRequest.create({ data: { providerId, clientId: data.clientId || null, guestName: data.clientId ? null : data.guestName?.trim() || null, guestPhone: data.clientId ? null : data.guestPhone?.trim() || null, guestEmail: data.clientId ? null : data.guestEmail?.trim() || null, ...publicText, budget: data.budget ?? null, ...(original ? { privateText: { create: { original } } } : {}) }, include: this.include });
+      await notifyWork(tx, p.userId, "CONTACT_REQUEST_RECEIVED", "Nouvelle demande de mission",
+        "Un client vous a confié une demande de prestation. Consultez-la pour l’accepter ou la refuser.", { contactRequestId: contactRequest.id });
       if (guestDocumentIds.length) {
         await tx.guestLegalAcceptance.createMany({
           data: guestDocumentIds.map(documentId => ({ contactRequestId: contactRequest.id, documentId })),
         });
       }
-      return { message: 'Votre demande a ete envoyee au prestataire.', contactRequest };
+      return { message: 'Votre demande a ete envoyee au prestataire.', contactRequest: this.safe(contactRequest) };
     });
   }
 
@@ -161,10 +175,12 @@ export class ContactRequestsService {
   }
 
   async findReceivedRequests(userId: string) {
-    const p = await this.provider(this.prisma, userId);
-    const requests = await this.prisma.contactRequest.findMany({ where: { providerId: p.id }, include: this.include, orderBy: { createdAt: 'desc' } });
-    const w = await this.prisma.providerWallet.findUnique({ where: { providerId: p.id } });
-    return { ...this.balances(w ?? { balance: 0, reservedBalance: 0 }), total: requests.length, requests: requests.map(r => this.safe(r)) };
+    return this.operations.runTransaction(async tx => {
+    const p = await this.provider(tx, userId);
+    const requests = await tx.contactRequest.findMany({ where: { providerId: p.id }, include: this.include, orderBy: { createdAt: 'desc' } });
+    const w = await tx.providerWallet.findUnique({ where: { providerId: p.id } });
+    return { ...this.balances(w ?? { balance: 0, reservedBalance: 0 }), total: requests.length, requests: await Promise.all(requests.map(r => this.withPrivateText(tx, r))) };
+    });
   }
 
   async getEligibility(userId: string, requestId: string, useFreeTrial = false) {
@@ -191,9 +207,10 @@ export class ContactRequestsService {
         await this.operations.createActiveWork(tx, p.id, { contactRequestId: requestId });
         await this.operations.reserveCommission(tx, p.id, snapshot.commissionAmount, minimumWalletBalance, snapshot.usesFreeTrial, { contactRequestId: requestId });
         await tx.contactRequest.update({ where: { id: requestId }, data: { ...snapshot, status: ContactRequestStatus.ACCEPTED, acceptedAt: new Date() } });
+        await notifyWorkAccepted(tx, { clientId: r.clientId, guestEmail: r.guestEmail, contactRequestId: requestId });
       }
       const w = await this.operations.getOrCreateWallet(tx, p.id);
-      return { message: alreadyAccepted ? 'Demande deja acceptee.' : 'Demande acceptee. Aucun debit definitif.', alreadyAccepted, ...this.balances(w), missionsDone: p.missionsDone, contactRequest: this.safe(await this.request(tx, requestId)) };
+      return { message: alreadyAccepted ? 'Demande deja acceptee.' : 'Demande acceptee. Aucun debit definitif.', alreadyAccepted, ...this.balances(w), missionsDone: p.missionsDone, contactRequest: await this.withPrivateText(tx, await this.request(tx, requestId)) };
     });
   }
 
@@ -210,7 +227,7 @@ export class ContactRequestsService {
   async complete(userId: string, requestId: string) {
     return this.operations.runTransaction(async tx => {
       const { p, r } = await this.owned(tx, userId, requestId);
-      if (r.status === ContactRequestStatus.COMPLETED || (r.status === ContactRequestStatus.ACCEPTED && r.gemConsumed && r.commissionStatus === CommissionStatus.NOT_SET)) return { message: 'Demande deja terminee (historique conserve).', alreadyCompleted: true, contactRequest: this.safe(r) };
+      if (r.status === ContactRequestStatus.COMPLETED || (r.status === ContactRequestStatus.ACCEPTED && r.gemConsumed && r.commissionStatus === CommissionStatus.NOT_SET)) return { message: 'Demande deja terminee (historique conserve).', alreadyCompleted: true, contactRequest: await this.withPrivateText(tx, r) };
       if (r.status !== ContactRequestStatus.ACCEPTED || r.cancellationStatus === CancellationRequestStatus.PENDING) throw new ConflictException('Cloture impossible.');
       if (r.usesFreeTrial) await this.operations.consumeFreeTrial(tx, p.id, { contactRequestId: requestId });
       else await this.operations.debitCommission(tx, p.id, { contactRequestId: requestId });
@@ -218,7 +235,7 @@ export class ContactRequestsService {
       await tx.providerProfile.update({ where: { id: p.id }, data: { missionsDone: { increment: 1 } } });
       await this.operations.releaseActiveWork(tx, p.id, { contactRequestId: requestId });
       const w = await this.operations.getOrCreateWallet(tx, p.id);
-      return { message: 'Prestation terminee.', alreadyCompleted: false, ...this.balances(w), contactRequest: this.safe(updated) };
+      return { message: 'Prestation terminee.', alreadyCompleted: false, ...this.balances(w), contactRequest: await this.withPrivateText(tx, updated) };
     });
   }
 

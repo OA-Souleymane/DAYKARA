@@ -1,3 +1,5 @@
+import GuestMissionTracker from "../../../components/GuestMissionTracker";
+import { rememberGuestMission } from "../../../services/guest-mission-tracking";
 import TirePumpIcon from "../../../components/TirePumpIcon";
 import LegalAcceptance from "../../../components/LegalAcceptance";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -677,8 +679,8 @@ export default function MissionsScreen() {
     const phone = guestPhone.replace(/[\s()-]/g, "").trim();
     const email = guestEmail.trim().toLowerCase();
     if (isGuest) {
-      if (name.length < 2 || (!phone && !email)) {
-        fail("Renseignez votre nom et un téléphone ou une adresse email.");
+      if (name.length < 2) {
+        fail("Renseignez votre nom.");
         return;
       }
       if (phone && !/^\+?\d{8,15}$/.test(phone)) {
@@ -706,11 +708,16 @@ export default function MissionsScreen() {
         title, category, city, district: district || undefined,
         description, budget, photo: photo ?? undefined,
       };
+      let lostTracking = false;
       if (isGuest) {
-        await createGuestMission({
+        const created = await createGuestMission({
           ...payload, guestName: name, guestPhone: phone || undefined,
           guestEmail: email || undefined, documentIds: guestDocumentIds,
         });
+        if (created.guestAccessToken) {
+          try { await rememberGuestMission(created.id, created.guestAccessToken); }
+          catch { lostTracking = true; }
+        } else lostTracking = true;
       } else {
         await createMission(payload);
       }
@@ -726,7 +733,7 @@ export default function MissionsScreen() {
       setPage(1);
       setPublicationRefresh(n => n + 1);
       setPublicationNotice(isGuest
-        ? "Mission publiée sans compte. Un prestataire pourra vous contacter après l’avoir acceptée."
+        ? lostTracking ? "Mission publiée, mais le suivi privé n’a pas pu être enregistré sur cet appareil. Ne republiez pas la mission." : "Mission publiée sans compte. Retrouvez son suivi ici et ajoutez vos coordonnées après acceptation si nécessaire."
         : "Votre mission est maintenant visible par les prestataires.");
       if (Platform.OS !== "web") {
         Alert.alert("Mission publiée", "Votre mission est maintenant visible par les prestataires.");
@@ -910,6 +917,7 @@ export default function MissionsScreen() {
         </Text>
       )}
 
+
       {/* ==================================================== */}
       {/* ONGLETS */}
       {/* ==================================================== */}
@@ -981,6 +989,7 @@ export default function MissionsScreen() {
           />
         }
       >
+        {isGuest && !authLoading && <GuestMissionTracker refreshKey={publicationRefresh} />}
         {/* ================================================== */}
         {/* RECHERCHE */}
         {/* ================================================== */}
@@ -1468,7 +1477,7 @@ export default function MissionsScreen() {
                     <View style={styles.guestNoticeContent}>
                       <Text style={styles.guestNoticeTitle}>Publier sans compte</Text>
                       <Text style={styles.guestNoticeText}>
-                        Renseignez vos coordonnées. Elles seront communiquées uniquement au prestataire qui accepte votre mission.
+                        Vous pouvez publier sans coordonnées puis les ajouter depuis le suivi privé après acceptation.
                       </Text>
                     </View>
                   </View>
@@ -1507,7 +1516,7 @@ export default function MissionsScreen() {
                     maxLength={254}
                     editable={!publishing}
                   />
-                  <Text style={styles.guestContactHint}>Renseignez au moins un téléphone ou un email. Ces coordonnées ne sont pas affichées publiquement.</Text>
+                  <Text style={styles.guestContactHint}>Facultatif. L’email permet de vous avertir en dehors de l’application. Les coordonnées restent privées.</Text>
                 </>
               )}
 
@@ -1755,6 +1764,9 @@ export default function MissionsScreen() {
                     .length
                 }
                 /3000
+              </Text>
+              <Text style={{ color: COLORS.muted, fontSize: 12, lineHeight: 18, marginBottom: 10 }}>
+                Les coordonnées détectées dans le titre ou la description seront masquées au public puis accessibles uniquement au prestataire qui accepte la mission. Évitez les informations personnelles sur la photo.
               </Text>
               <MissionPhotoPicker value={photo} onChange={setPhoto} onBusyChange={setPhotoBusy} disabled={publishing} />
               {isGuest && (

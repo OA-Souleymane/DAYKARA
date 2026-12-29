@@ -1,4 +1,4 @@
-import { Controller, Get, Patch, Param, ParseUUIDPipe, Req, UseGuards, NotFoundException } from '@nestjs/common';
+import { Controller, Get, Header, Patch, Param, ParseUUIDPipe, Req, UseGuards, NotFoundException } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { PrismaService } from '../prisma/prisma.service';
 type Request = { user: { id: string } };
@@ -7,6 +7,7 @@ type Request = { user: { id: string } };
 export class ProviderNotificationsController {
   constructor(private readonly prisma: PrismaService) {}
   @Get()
+  @Header("Cache-Control", "no-store")
   async list(@Req() req: Request) {
     const where = { userId: req.user.id };
     const [notifications, unreadCount] = await this.prisma.$transaction([

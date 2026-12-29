@@ -1,3 +1,4 @@
+import PrivateWorkTextCard from "../../../../components/PrivateWorkTextCard";
 // mobile/src/app/(tabs)/mission/demande/[id].tsx
 
 import {
@@ -1186,6 +1187,7 @@ export default function DirectRequestDetailsScreen() {
                 Coordonnées débloquées
               </Text>
 
+              <PrivateWorkTextCard value={request.privateText} />
               {clientPhone ? (
                 <View
                   style={

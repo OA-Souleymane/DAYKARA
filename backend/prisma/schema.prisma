@@ -263,6 +263,7 @@ model Mission {
   imageHeight Int?
   photo       MissionPhoto?
   guest       MissionGuest?
+  privateText WorkPrivateText?
   legalAcceptances GuestLegalAcceptance[]
 
   status MissionStatus @default(PUBLISHED)
@@ -322,6 +323,8 @@ model MissionGuest {
   fullName  String
   phone     String?
   email     String?
+  otherContact String? @db.Text
+  trackingHash String? @unique
   createdAt DateTime @default(now())
   mission   Mission  @relation(fields: [missionId], references: [id], onDelete: Cascade)
 
@@ -344,6 +347,7 @@ model ContactRequest {
   guestEmail String?
 
   legalAcceptances GuestLegalAcceptance[]
+  privateText WorkPrivateText?
 
   title       String
   description String
@@ -1111,4 +1115,28 @@ model MailLog {
  type String
  status String
  createdAt DateTime @default(now())
+}
+
+
+// Private originals are never selected by public mission/demand queries.
+model WorkPrivateText {
+  id String @id @default(uuid())
+  missionId String? @unique
+  contactRequestId String? @unique
+  original Json
+  mission Mission? @relation(fields: [missionId], references: [id], onDelete: Cascade)
+  contactRequest ContactRequest? @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+}
+
+model WorkEmailNotice {
+  id String @id @default(uuid())
+  eventKey String @unique
+  recipient String
+  kind String
+  status String @default("PENDING")
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  claimedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([status, nextAttemptAt])
 }

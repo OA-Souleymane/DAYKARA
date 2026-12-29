@@ -4,6 +4,7 @@ import {
   Controller,
   DefaultValuePipe,
   Get,
+  Header,
   Param,
   ParseBoolPipe,
   Patch,
@@ -116,6 +117,7 @@ export class ContactRequestsController {
    */
 
   @Get("received")
+  @Header("Cache-Control", "private, no-store")
   @UseGuards(AuthGuard("jwt"))
   findReceivedRequests(
     @Req() request: AuthenticatedRequest,
@@ -182,6 +184,7 @@ export class ContactRequestsController {
    */
 
   @Patch(":id/accept")
+  @Header("Cache-Control", "private, no-store")
   @UseGuards(AuthGuard("jwt"), LegalDocumentsGuard)
   accept(
     @Param("id") id: string,
@@ -229,6 +232,7 @@ export class ContactRequestsController {
    */
 
   @Patch(":id/complete")
+  @Header("Cache-Control", "private, no-store")
   @UseGuards(AuthGuard("jwt"))
   complete(
     @Param("id") id: string,

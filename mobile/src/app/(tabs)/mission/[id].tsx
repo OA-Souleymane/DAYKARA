@@ -1,3 +1,4 @@
+import PrivateWorkTextCard from "../../../components/PrivateWorkTextCard";
 import TirePumpIcon from "../../../components/TirePumpIcon";
 import MissionPhoto from "../../../components/MissionPhoto";
 import MissionPhotoEditor from "../../../components/MissionPhotoEditor";
@@ -734,7 +735,9 @@ export default function MissionDetailsScreen() {
             missionId:
               response.mission.id,
 
+            privateText: response.privateText,
             client: {
+              otherContact: response.clientContact.otherContact,
               id:
                 response.clientContact
                   .id,
@@ -1370,7 +1373,7 @@ export default function MissionDetailsScreen() {
                       Chargement des coordonnées...
                     </Text>
                   </View>
-                ) : contact ? (
+                ) : contact?.missionId === missionId ? (
                   <View
                     style={
                       styles.unlockedContact
@@ -1568,17 +1571,20 @@ export default function MissionDetailsScreen() {
                       </TouchableOpacity>
                     ) : null}
 
+                    <PrivateWorkTextCard value={contact.privateText} otherContact={contact.client.otherContact} />
+                    <TouchableOpacity style={styles.reloadContactButton} disabled={loadingContact} onPress={() => void loadContact()}>
+                      <Text style={styles.reloadContactButtonText}>Actualiser les coordonnées</Text>
+                    </TouchableOpacity>
                     {!contact.client
                       .phone &&
                       !contact.client
-                        .email && (
+                        .email && !contact.client.otherContact && !contact.privateText && (
                         <Text
                           style={
                             styles.noContactText
                           }
                         >
-                          Le client n’a pas renseigné de coordonnées
-                          supplémentaires.
+                          Le client n’a pas encore renseigné de coordonnées. Actualisez après avoir reçu sa notification.
                         </Text>
                       )}
                   </View>

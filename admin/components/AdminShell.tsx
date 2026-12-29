@@ -36,6 +36,7 @@ import {
 import type { AdminUser } from "../types/auth";
 
 import ShopSidebarMenu from "./ShopSidebarMenu";
+import AdminNotificationBell from "./AdminNotificationBell";
 
 import FinanceSidebarMenu from "./FinanceSidebarMenu";
 import LegalSidebarMenu from "./LegalSidebarMenu";
@@ -448,6 +449,7 @@ export default function AdminShell({
           {/* PROFIL ADMINISTRATEUR */}
 
           <div className="admin-user">
+            {can("providers.read", "wallets.read") && <AdminNotificationBell />}
 
             <div className="admin-user__avatar">
               {getInitials(user?.fullName)}

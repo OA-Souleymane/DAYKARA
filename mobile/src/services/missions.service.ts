@@ -145,7 +145,10 @@ export type UpdateMissionPayload = {
   removePhoto?: boolean;
 };
 
+export type PrivateWorkText = Partial<Record<"title" | "description" | "category" | "city" | "district", string>>;
+
 export type MissionContactResponse = {
+  privateText?: PrivateWorkText | null;
   missionId: string;
 
   client: {
@@ -153,10 +156,12 @@ export type MissionContactResponse = {
     fullName: string;
     phone?: string | null;
     email?: string | null;
+    otherContact?: string | null;
   };
 };
 
 export type AcceptMissionResponse = {
+  privateText?: PrivateWorkText | null;
   message: string;
 
   alreadyAccepted: boolean;
@@ -174,6 +179,7 @@ export type AcceptMissionResponse = {
     fullName: string;
     phone?: string | null;
     email?: string | null;
+    otherContact?: string | null;
   };
 };
 
@@ -405,7 +411,7 @@ export async function createMission(payload: CreateMissionPayload): Promise<Miss
 }
 
 // Publication invitée : volontairement sans jeton ni appel getToken().
-export async function createGuestMission(payload: CreateGuestMissionPayload): Promise<Mission> {
+export async function createGuestMission(payload: CreateGuestMissionPayload): Promise<Mission & { guestAccessToken?: string }> {
   const request = missionBody({
     title: payload.title.trim(),
     category: payload.category.trim(),
@@ -418,7 +424,7 @@ export async function createGuestMission(payload: CreateGuestMissionPayload): Pr
     guestEmail: payload.guestEmail?.trim().toLowerCase() || undefined,
     documentIds: payload.documentIds,
   }, payload.photo);
-  return parseResponse<Mission>(await fetch(`${API_URL}/missions/guest`, {
+  return parseResponse<Mission & { guestAccessToken?: string }>(await fetch(`${API_URL}/missions/guest`, {
     method: "POST",
     headers: { Accept: "application/json", ...request.headers },
     body: request.body,

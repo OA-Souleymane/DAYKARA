@@ -9,6 +9,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as Location from "expo-location";
 
 import { useAuth } from "../context/AuthContext";
+import { useNotifications } from "../context/NotificationsContext";
 import { createProviderProfile, updateMyProviderProfile, type ProviderProfile } from "../services/provider.service";
 import {
   emptyProviderForm, getMyProviderProfileOrNull, providerFormFromProfile,
@@ -28,6 +29,7 @@ type Coordinates = { latitude: number; longitude: number };
 
 export default function CreateProviderProfileScreen() {
   const { user, loading: authLoading } = useAuth();
+  const { refresh: refreshNotifications } = useNotifications();
   const params = useLocalSearchParams<{ welcome?: string }>();
   const welcome = params.welcome === "1";
   const id = !authLoading && user?.role === "PROVIDER" ? user.id : null;
@@ -140,8 +142,9 @@ export default function CreateProviderProfileScreen() {
       if (generation.current !== seq) return;
       if (!result?.id) throw new Error("Réponse du serveur invalide. Réessayez en rechargeant le profil.");
       setProfile(result);
+      void refreshNotifications();
       setSuccess(result.verificationStatus === "PENDING"
-        ? "Votre profil professionnel est enregistré et sera examiné par l’administration DAYKARA."
+        ? "Votre profil professionnel est enregistré et en attente de validation. Nous vous informerons de la décision dans vos notifications DAYKARA."
         : "Les informations de votre profil professionnel ont été enregistrées.");
     } catch (e) {
       if (generation.current === seq) setError(e instanceof Error ? e.message : "Enregistrement impossible.");

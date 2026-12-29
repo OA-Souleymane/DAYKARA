@@ -1,3 +1,4 @@
+import { notifyProfileDecision } from "../providers/profile-notifications";
 import {
   BadRequestException,
   ForbiddenException,
@@ -6,6 +7,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
+  Prisma,
   ProviderVerificationStatus,
   UserRole,
 } from "@prisma/client";
@@ -199,6 +201,10 @@ export class AdminProvidersService {
       );
     }
 
+    if (![profile.jobTitle, profile.category, profile.city].every(v => v.trim().length >= 2)) {
+      throw new BadRequestException("Le profil professionnel est incomplet.");
+    }
+
     if (
       profile.verificationStatus ===
       ProviderVerificationStatus.APPROVED
@@ -209,6 +215,10 @@ export class AdminProvidersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      const current = await tx.providerProfile.findUnique({ where: { id: providerId } });
+      if (!current || ![current.jobTitle, current.category, current.city].every(v => v.trim().length >= 2)) {
+        throw new BadRequestException("Le profil professionnel est incomplet.");
+      }
       const result = await tx.providerProfile.updateMany({
         where: { id: providerId, verificationStatus: { not: ProviderVerificationStatus.APPROVED } },
         data: {
@@ -236,8 +246,9 @@ export class AdminProvidersService {
         },
       });
       await tx.adminAuditLog.create({data: {actorId: adminId, action: "PROVIDER_APPROVED", targetType: "ProviderProfile", targetId: providerId, outcome: "SUCCESS"}});
+      await notifyProfileDecision(tx, provider, true);
       return { message: "Prestataire validé.", welcomeBonusGranted: false, provider };
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async rejectProvider(
@@ -247,8 +258,9 @@ export class AdminProvidersService {
   ) {
     await this.ensureAdmin(adminId);
 
+    return this.prisma.$transaction(async tx => {
     const profile =
-      await this.prisma.providerProfile.findUnique({
+      await tx.providerProfile.findUnique({
         where: {
           id: providerId,
         },
@@ -269,7 +281,7 @@ export class AdminProvidersService {
       );
     }
 
-    return this.prisma.providerProfile.update({
+    const updated = await tx.providerProfile.update({
       where: {
         id: providerId,
       },
@@ -299,6 +311,11 @@ export class AdminProvidersService {
         },
       },
     });
+    if (profile.verificationStatus !== ProviderVerificationStatus.REJECTED || profile.rejectionReason !== cleanReason) {
+      await notifyProfileDecision(tx, updated, false, cleanReason);
+    }
+    return updated;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   // Compatibilité temporaire avec l'ancien contrôleur : aucun mouvement Gems.
