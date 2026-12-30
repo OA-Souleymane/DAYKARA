@@ -11,6 +11,8 @@ if (!app.expo?.android?.package || !firebase.client?.some(c => c.client_info?.an
 if (firebase.private_key || firebase.type === "service_account") throw new Error("Ne placez jamais une clé privée Firebase dans le projet mobile.");
 const expo = app.expo;
 expo.android.googleServicesFile = "./google-services.json";
+// Normal Android permission, no additional runtime prompt.
+expo.android.permissions = [...new Set([...(expo.android.permissions ?? []), "android.permission.VIBRATE"])];
 const plugins = expo.plugins ?? [];
 const index = plugins.findIndex(item => item === "expo-notifications" || (Array.isArray(item) && item[0] === "expo-notifications"));
 const old = index >= 0 && Array.isArray(plugins[index]) ? plugins[index][1] : {};

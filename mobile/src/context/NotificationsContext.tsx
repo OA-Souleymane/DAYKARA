@@ -27,7 +27,7 @@ function useNotificationState() {
     if (list.status === 'rejected') setError('Notifications indisponibles. Réessayez.');
     setLoading(false);
   }, [id, role]);
-  useAndroidPush(authLoading, id && (role === "CLIENT" || role === "PROVIDER") ? id : null, refresh);
+  const androidPush = useAndroidPush(authLoading, id && (role === "CLIENT" || role === "PROVIDER") ? id : null, refresh);
   useEffect(() => {
     setSnapshot({ id, list: empty, hidden: false, reason: '' }); setError(''); setLoading(false);
     if (!id) return;
@@ -71,7 +71,7 @@ function useNotificationState() {
     catch { setGuestSnapshot(old => ({ ...old, error: "Impossible de marquer cette notification comme lue." })); }
   };
   const current = snapshot.id === id && id ? snapshot : { list: empty, hidden: false, reason: '' };
-  return { ...current, loading, error, refresh, mark, guestSnapshot, refreshGuest, markGuest };
+  return { ...current, loading, error, refresh, mark, guestSnapshot, refreshGuest, markGuest, ...androidPush };
 }
 const Context = createContext<ReturnType<typeof useNotificationState> | null>(null);
 export function NotificationsProvider({ children }: { children: ReactNode }) {

@@ -18,7 +18,10 @@ import { useEffect, useState } from "react";
 
 import {
   ActivityIndicator,
+  Alert,
   Image,
+  Linking,
+  Platform,
   Modal,
   Pressable,
   ScrollView,
@@ -35,6 +38,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useNotifications } from "../../context/NotificationsContext";
 
 import type { Notification } from "../../services/notifications.service";
+import { testAndroidNotification } from "../../services/android-push.service";
 
 const logo = require("../../../assets/images/logoApp.png");
 
@@ -84,11 +88,24 @@ export default function AppTopBar({
     useState<DialogType>(null);
 
   const { user, isLoggedIn, logoutUser } = useAuth();
-  const { list, hidden, reason, loading, error, refresh, mark, guestSnapshot, refreshGuest, markGuest } = useNotifications();
+  const { list, hidden, reason, loading, error, refresh, mark, guestSnapshot, refreshGuest, markGuest, androidPushStatus, retryAndroidPush } = useNotifications();
   useEffect(() => { if (dialog === "NOTIFICATIONS") { if (isLoggedIn) void refresh(); else void refreshGuest(); } }, [dialog, isLoggedIn, refresh, refreshGuest]);
   const unreadCount = isLoggedIn ? list.unreadCount : guestSnapshot.unread;
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [testingNotification, setTestingNotification] = useState(false);
+  const [notificationTestMessage, setNotificationTestMessage] = useState("");
+
+  const runNotificationTest = async () => {
+    if (testingNotification) return;
+    setTestingNotification(true);
+    setNotificationTestMessage("");
+    try {
+      setNotificationTestMessage(await testAndroidNotification());
+    } finally {
+      setTestingNotification(false);
+    }
+  };
 
   const confirmLogout = async () => {
     if (loggingOut) return;
@@ -360,6 +377,42 @@ export default function AppTopBar({
               {!!error && <Text style={styles.hiddenText}>{error}</Text>}
               {loading && <ActivityIndicator color={COLORS.primary}/>}
               <ScrollView style={{maxHeight: 360}}>
+                {Platform.OS === "android" && (user?.role === "CLIENT" || user?.role === "PROVIDER") && androidPushStatus.kind !== "idle" && (
+                  <View style={styles.notificationRow}>
+                    <Text style={styles.emptyTitle}>Notifications Android</Text>
+                    <Text style={[styles.emptyText, { marginTop: 5, color: androidPushStatus.kind === "error" || androidPushStatus.kind === "permission" ? "#991B1B" : COLORS.muted }]}>
+                      {androidPushStatus.message}
+                    </Text>
+                    {androidPushStatus.kind === "syncing" && <ActivityIndicator size="small" color={COLORS.primary} />}
+                    {androidPushStatus.kind !== "unsupported" && (
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        onPress={() => void Linking.openSettings().catch(() => Alert.alert("Notifications", "Ouvrez les paramètres Android de DAYKARA."))}
+                      >
+                        <Text style={styles.notificationAction}>Paramètres Android (son et vibration)</Text>
+                      </TouchableOpacity>
+                    )}
+                    {(androidPushStatus.kind === "registered" || androidPushStatus.kind === "error") && (
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        disabled={testingNotification}
+                        onPress={() => void runNotificationTest()}
+                      >
+                        <Text style={styles.notificationAction}>
+                          {testingNotification ? "Test en cours…" : "Tester le son et la vibration"}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    {!!notificationTestMessage && (
+                      <Text accessibilityLiveRegion="polite" style={styles.emptyText}>{notificationTestMessage}</Text>
+                    )}
+                    {(androidPushStatus.kind === "error" || androidPushStatus.kind === "permission") && (
+                      <TouchableOpacity onPress={retryAndroidPush}>
+                        <Text style={styles.notificationAction}>Réessayer l’enregistrement</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
                 {!loading && !error && list.notifications.length === 0 && <Text style={styles.emptyText}>Aucune notification.</Text>}
                 {list.notifications.map(item => {
                   const destination = notificationDestination(item, user?.role);
