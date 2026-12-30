@@ -4,7 +4,7 @@ import TirePumpIcon from "../../../components/TirePumpIcon";
 import * as Icons from "lucide-react-native";
 import { matchesVulcanisateurSearch } from "../../../constants/service-category-aliases";
 import * as Location from "expo-location";
-import { Href, router } from "expo-router";
+import { Href, router, useLocalSearchParams } from "expo-router";
 import {
   BriefcaseBusiness,
   Code2, Brush, PlugZap, Car, Camera, Hammer, Construction,
@@ -31,6 +31,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import {
   getSearchSuggestions,
@@ -229,10 +230,7 @@ const LOCAL_SERVICES = [
 
 const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
-type ResultType =
-  | "ALL"
-  | "PROVIDERS"
-  | "MISSIONS";
+type ResultType = "MISSIONS" | "PROVIDERS";
 
 type UserLocation = {
   latitude: number;
@@ -282,10 +280,7 @@ function buildResultsRoute(parameters: {
     );
   }
 
-  if (
-    parameters.type &&
-    parameters.type !== "ALL"
-  ) {
+  if (parameters.type) {
     values.push(
       `type=${encodeURIComponent(
         parameters.type,
@@ -391,8 +386,22 @@ function getSuggestionIcon(suggestion: GlobalSuggestion) {
 }
 
 export default function SearchScreen() {
+  const params = useLocalSearchParams<{
+    type?: string;
+    query?: string;
+    category?: string;
+    city?: string;
+    filters?: string;
+    latitude?: string;
+    longitude?: string;
+  }>();
+
+  const [activeType, setActiveType] = useState<ResultType>(
+    params.type === "PROVIDERS" ? "PROVIDERS" : "MISSIONS",
+  );
+
   const [search, setSearch] =
-    useState("");
+    useState(params.query ?? "");
 
   const [
     suggestions,
@@ -414,25 +423,31 @@ export default function SearchScreen() {
   const [
     showFilters,
     setShowFilters,
-  ] = useState(false);
+  ] = useState(params.filters === "1");
 
   const [
     selectedCategory,
     setSelectedCategory,
-  ] = useState("");
+  ] = useState(params.category ?? "");
 
   const [
     selectedCity,
     setSelectedCity,
-  ] = useState("");
+  ] = useState(params.city ?? "");
 
   const [
     location,
     setLocation,
   ] =
-    useState<UserLocation | null>(
-      null,
-    );
+    useState<UserLocation | null>(() => {
+      if (!params.latitude?.trim() || !params.longitude?.trim()) return null;
+      const latitude = Number(params.latitude);
+      const longitude = Number(params.longitude);
+      return Number.isFinite(latitude) && Number.isFinite(longitude) &&
+        Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
+        ? { latitude, longitude }
+        : null;
+    });
 
   const [
     loadingLocation,
@@ -478,7 +493,7 @@ export default function SearchScreen() {
         if (cancelled) return;
         const remote = Array.isArray(response) ? response : [];
         const merged = [...remote, ...local.filter(item => !remote.some(r => r.type === item.type && normalizeSearch(r.value) === normalizeSearch(item.value)))];
-        setSuggestions(merged.slice(0, 12));
+        setSuggestions(merged);
       } catch (error) {
         if (!cancelled) console.warn("Suggestions API :", error);
       } finally {
@@ -487,6 +502,14 @@ export default function SearchScreen() {
     }, 350);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [search]);
+
+  const visibleSuggestions = useMemo(
+    () => suggestions.filter(suggestion =>
+      (suggestion.type !== "PROVIDER" || activeType === "PROVIDERS") &&
+      (suggestion.type !== "MISSION" || activeType === "MISSIONS"),
+    ).slice(0, 12),
+    [suggestions, activeType],
+  );
 
   const activeFilterCount =
     useMemo(
@@ -516,7 +539,7 @@ export default function SearchScreen() {
   function openResultsWithLocation(
     newLocation: UserLocation,
     forcedValue?: string,
-    type: ResultType = "ALL",
+    type: ResultType = activeType,
   ) {
     Keyboard.dismiss();
 
@@ -549,7 +572,7 @@ export default function SearchScreen() {
 
   function openResultsWithoutLocation(
     forcedValue?: string,
-    type: ResultType = "ALL",
+    type: ResultType = activeType,
   ) {
     Keyboard.dismiss();
 
@@ -574,7 +597,7 @@ export default function SearchScreen() {
 
   function openResults(
     forcedValue?: string,
-    type: ResultType = "ALL",
+    type: ResultType = activeType,
   ) {
     Keyboard.dismiss();
 
@@ -888,8 +911,7 @@ export default function SearchScreen() {
           city:
             suggestion.value,
 
-          type:
-            "ALL",
+          type: activeType,
 
           ...(location
             ? {
@@ -913,7 +935,7 @@ export default function SearchScreen() {
         ? { category: suggestion.value }
         : { query: suggestion.value }),
       city: selectedCity,
-      type: "ALL",
+      type: activeType,
       ...(location ? { ...location, radiusKm: 25 } : {}),
     }));
   };
@@ -968,7 +990,7 @@ export default function SearchScreen() {
               style={
                 styles.searchInput
               }
-              placeholder="Plombier, électricien..."
+              placeholder={activeType === "MISSIONS" ? "Rechercher une mission..." : "Rechercher un prestataire..."}
               placeholderTextColor={
                 COLORS.lightMuted
               }
@@ -1017,11 +1039,11 @@ export default function SearchScreen() {
                 0 &&
                 styles.filterButtonActive,
             ]}
-            onPress={() =>
-              setShowFilters(
-                true,
-              )
-            }
+            onPress={() => {
+              Keyboard.dismiss();
+              setShowSuggestions(false);
+              setShowFilters(true);
+            }}
           >
             <SlidersHorizontal
               size={20}
@@ -1037,6 +1059,39 @@ export default function SearchScreen() {
 
         </View>
 
+        {/* Le type est disponible avant toute recherche. */}
+        <View style={styles.typeTabs}>
+          {([
+            { value: "MISSIONS", label: "Missions" },
+            { value: "PROVIDERS", label: "Prestataires" },
+          ] as const).map(({ value, label }) => (
+            <TouchableOpacity
+              key={value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeType === value }}
+              activeOpacity={0.82}
+              style={[styles.typeTab, activeType === value && styles.typeTabActive]}
+              onPress={() => setActiveType(value)}
+            >
+              <Text style={[styles.typeTabText, activeType === value && styles.typeTabTextActive]}>
+                {label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <TouchableOpacity
+          style={styles.browseButton}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          onPress={() => openResults()}
+        >
+          <Text style={styles.browseButtonText}>
+            {activeType === "MISSIONS" ? "Afficher les missions" : "Afficher les prestataires"}
+          </Text>
+          <ChevronRight size={18} color={COLORS.primary} />
+        </TouchableOpacity>
+
         {/* SUGGESTIONS */}
 
         {showSuggestions &&
@@ -1048,7 +1103,7 @@ export default function SearchScreen() {
                 styles.suggestionsBox
               }
             >
-              {loadingSuggestions && suggestions.length === 0 ? (
+              {loadingSuggestions && visibleSuggestions.length === 0 ? (
                 <View
                   style={
                     styles.loadingSuggestion
@@ -1069,9 +1124,9 @@ export default function SearchScreen() {
                     Recherche...
                   </Text>
                 </View>
-              ) : suggestions.length >
+              ) : visibleSuggestions.length >
                 0 ? (
-                suggestions.map(
+                visibleSuggestions.map(
                   (
                     suggestion,
                     index,
@@ -1203,8 +1258,7 @@ export default function SearchScreen() {
                       buildResultsRoute({
                         category,
 
-                        type:
-                          "ALL",
+                        type: activeType,
 
                         latitude:
                           location.latitude,
@@ -1220,8 +1274,7 @@ export default function SearchScreen() {
                       buildResultsRoute({
                         category,
 
-                        type:
-                          "ALL",
+                        type: activeType,
                       }),
                     );
                   }
@@ -1275,8 +1328,7 @@ export default function SearchScreen() {
                     buildResultsRoute({
                       city,
 
-                      type:
-                        "ALL",
+                      type: activeType,
                     }),
                   )
                 }
@@ -1713,17 +1765,17 @@ export default function SearchScreen() {
         }
         transparent
         animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={() =>
           setShowFilters(
             false,
           )
         }
       >
-        <View
-          style={
-            styles.modalOverlay
-          }
-        >
+        <SafeAreaProvider style={styles.modalSafeAreaProvider}>
+          <SafeAreaView style={styles.modalOverlay} edges={["top", "bottom", "left", "right"]}>
+            <View style={styles.modalViewport}>
           <TouchableOpacity
             activeOpacity={1}
             style={
@@ -1771,6 +1823,12 @@ export default function SearchScreen() {
               </TouchableOpacity>
             </View>
 
+            <ScrollView
+              style={styles.filterBody}
+              contentContainerStyle={styles.filterBodyContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator
+            >
             <Text
               style={
                 styles.filterTitle
@@ -1865,6 +1923,8 @@ export default function SearchScreen() {
               )}
             </View>
 
+            </ScrollView>
+
             <View
               style={
                 styles.modalFooter
@@ -1928,7 +1988,9 @@ export default function SearchScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+            </View>
+          </SafeAreaView>
+        </SafeAreaProvider>
       </Modal>
     </View>
   );
@@ -2019,6 +2081,50 @@ const styles = StyleSheet.create({
   filterButtonActive: {
     backgroundColor:
       COLORS.primary,
+  },
+
+  typeTabs: {
+    marginTop: 14,
+    padding: 4,
+    borderRadius: 16,
+    backgroundColor: "#E9EEF8",
+    flexDirection: "row",
+    gap: 4,
+  },
+  typeTab: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 6,
+  },
+  typeTabActive: {
+    backgroundColor: COLORS.primary,
+  },
+  typeTabText: {
+    color: COLORS.muted,
+    fontSize: 13,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  typeTabTextActive: {
+    color: COLORS.white,
+  },
+  browseButton: {
+    minHeight: 44,
+    paddingHorizontal: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 5,
+  },
+  browseButtonText: {
+    color: COLORS.primary,
+    fontSize: 13,
+    fontWeight: "700",
+    flexShrink: 1,
   },
 
   suggestionsBox: {
@@ -2275,11 +2381,17 @@ const styles = StyleSheet.create({
    * ==========================================================
    */
 
+  modalSafeAreaProvider: {
+    flex: 1,
+  },
   modalOverlay: {
     flex: 1,
+    backgroundColor: "rgba(15,23,42,0.4)",
+  },
+  modalViewport: {
+    flex: 1,
+    minHeight: 0,
     justifyContent: "flex-end",
-    backgroundColor:
-      "rgba(15,23,42,0.4)",
   },
 
   modalBackdrop: {
@@ -2291,6 +2403,9 @@ const styles = StyleSheet.create({
   },
 
   modal: {
+    maxHeight: "100%",
+    minHeight: 0,
+    flexShrink: 1,
     padding: 20,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
@@ -2299,6 +2414,7 @@ const styles = StyleSheet.create({
   },
 
   filterHeader: {
+    flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent:
@@ -2321,6 +2437,14 @@ const styles = StyleSheet.create({
     fontWeight: "900",
   },
 
+  filterBody: {
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  filterBodyContent: {
+    paddingBottom: 4,
+  },
   filterTitle: {
     marginTop: 20,
     marginBottom: 10,
@@ -2356,7 +2480,8 @@ const styles = StyleSheet.create({
   },
 
   modalFooter: {
-    marginTop: 25,
+    flexShrink: 0,
+    marginTop: 16,
     flexDirection: "row",
     gap: 10,
   },

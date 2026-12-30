@@ -88,10 +88,7 @@ const COLORS = {
   dangerLight: "#FEF2F2",
 };
 
-type ResultType =
-  | "ALL"
-  | "PROVIDERS"
-  | "MISSIONS";
+type ResultType = "MISSIONS" | "PROVIDERS";
 
 /*
  * ============================================================
@@ -401,11 +398,7 @@ function buildResultsRoute(parameters: {
     );
   }
 
-  if (
-    parameters.type &&
-    parameters.type !==
-      "ALL"
-  ) {
+  if (parameters.type) {
     values.push(
       `type=${encodeURIComponent(
         parameters.type,
@@ -540,13 +533,10 @@ export default function SearchResultsScreen() {
     longitude !==
       undefined;
 
+  // Les anciens liens "ALL" ou sans type ouvrent désormais les missions.
+  // Un lien explicite vers les prestataires conserve sa destination.
   const initialType: ResultType =
-    typeParam ===
-      "PROVIDERS" ||
-    typeParam ===
-      "MISSIONS"
-      ? typeParam
-      : "ALL";
+    typeParam === "PROVIDERS" ? "PROVIDERS" : "MISSIONS";
 
   /*
    * ============================================================
@@ -826,54 +816,13 @@ export default function SearchResultsScreen() {
    */
 
   const visibleProviders =
-    useMemo(
-      () => {
-        if (
-          activeType ===
-            "ALL" ||
-          activeType ===
-            "PROVIDERS"
-        ) {
-          return providers;
-        }
-
-        return [];
-      },
-      [
-        activeType,
-        providers,
-      ],
-    );
+    activeType === "PROVIDERS" ? providers : [];
 
   const visibleMissions =
-    useMemo(
-      () => {
-        if (
-          activeType ===
-            "ALL" ||
-          activeType ===
-            "MISSIONS"
-        ) {
-          return missions;
-        }
-
-        return [];
-      },
-      [
-        activeType,
-        missions,
-      ],
-    );
+    activeType === "MISSIONS" ? missions : [];
 
   const visibleTotal =
-    activeType ===
-    "PROVIDERS"
-      ? providers.length
-      : activeType ===
-          "MISSIONS"
-        ? missions.length
-        : providers.length +
-          missions.length;
+    activeType === "MISSIONS" ? missions.length : providers.length;
 
   const hasActiveFilters =
     Boolean(
@@ -1539,11 +1488,27 @@ export default function SearchResultsScreen() {
             style={
               styles.filterButton
             }
-            onPress={() =>
-              router.push(
-                "/(tabs)/search",
-              )
-            }
+            onPress={() => {
+              Keyboard.dismiss();
+              router.push({
+                pathname: "/(tabs)/search",
+                params: {
+                  filters: "1",
+                  type: activeType,
+                  query: search.trim() === getSearchFieldValue(queryParam, categoryParam)
+                    ? queryParam ?? ""
+                    : search.trim(),
+                  category: categoryParam ?? "",
+                  city: cityParam ?? "",
+                  ...(hasLocation ? {
+                    latitude: String(latitude),
+                    longitude: String(longitude),
+                  } : {}),
+                },
+              });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Modifier les filtres"
           >
             <SlidersHorizontal
               size={20}
@@ -1808,56 +1773,17 @@ export default function SearchResultsScreen() {
           }
         >
           <TypeTab
-            label="Tous"
-            count={
-              (meta?.providersCount ??
-                providers.length) +
-              (meta?.missionsCount ??
-                missions.length)
-            }
-            active={
-              activeType ===
-              "ALL"
-            }
-            onPress={() =>
-              setActiveType(
-                "ALL",
-              )
-            }
+            label="Missions"
+            count={meta?.missionsCount ?? missions.length}
+            active={activeType === "MISSIONS"}
+            onPress={() => setActiveType("MISSIONS")}
           />
 
           <TypeTab
             label="Prestataires"
-            count={
-              meta?.providersCount ??
-              providers.length
-            }
-            active={
-              activeType ===
-              "PROVIDERS"
-            }
-            onPress={() =>
-              setActiveType(
-                "PROVIDERS",
-              )
-            }
-          />
-
-          <TypeTab
-            label="Missions"
-            count={
-              meta?.missionsCount ??
-              missions.length
-            }
-            active={
-              activeType ===
-              "MISSIONS"
-            }
-            onPress={() =>
-              setActiveType(
-                "MISSIONS",
-              )
-            }
+            count={meta?.providersCount ?? providers.length}
+            active={activeType === "PROVIDERS"}
+            onPress={() => setActiveType("PROVIDERS")}
           />
         </View>
 
@@ -1953,7 +1879,9 @@ export default function SearchResultsScreen() {
                 styles.emptyTitle
               }
             >
-              Aucun résultat trouvé
+              {activeType === "MISSIONS"
+                ? "Aucune mission trouvée"
+                : "Aucun prestataire trouvé"}
             </Text>
 
             <Text
@@ -2336,6 +2264,8 @@ function TypeTab({
       activeOpacity={
         0.8
       }
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
       style={[
         styles.typeTab,
 
