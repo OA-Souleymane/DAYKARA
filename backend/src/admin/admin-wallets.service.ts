@@ -401,11 +401,9 @@ export class AdminWalletsService {
 
       const isVisible =
         !provider.isHidden && isApproved &&
-        availableBalance >=
-          Math.max(
-            1,
-            settings.minimumWalletBalance,
-          );
+        !!provider.wallet && reservedBalance >= 0 &&
+        balance >= reservedBalance &&
+        availableBalance >= Math.max(0, settings.minimumWalletBalance);
 
       return {
         providerId: provider.id,
@@ -567,11 +565,9 @@ export class AdminWalletsService {
 
       isVisible:
         !provider.isHidden && isApproved &&
-        availableBalance >=
-          Math.max(
-            1,
-            settings.minimumWalletBalance,
-          ),
+        !!provider.wallet && reservedBalance >= 0 &&
+        balance >= reservedBalance &&
+        availableBalance >= Math.max(0, settings.minimumWalletBalance),
 
       freeTrial: {
         used: !!provider.freeTrialUsedAt,

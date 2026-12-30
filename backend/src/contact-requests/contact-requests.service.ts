@@ -96,7 +96,7 @@ export class ContactRequestsService {
         throw new ConflictException('Ce prestataire a déjà une mission en cours.');
       }
       const s = await tx.platformSettings.upsert({ where: { id: 'global' }, update: {}, create: { id: 'global' } });
-      const minimumWalletBalance = Math.max(1, s.minimumWalletBalance);
+      const minimumWalletBalance = Math.max(0, s.minimumWalletBalance);
       if (
         !p.wallet ||
         p.wallet.reservedBalance < 0 ||

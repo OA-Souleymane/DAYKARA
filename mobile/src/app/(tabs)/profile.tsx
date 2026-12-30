@@ -924,7 +924,7 @@ export default function ProfileScreen() {
         : "Client";
 
   const hasInsufficientBalance = isProvider && wallet?.isApproved === true &&
-    wallet.availableBalance < Math.max(1, wallet.minimumWalletBalance);
+    wallet.availableBalance < Math.max(0, wallet.minimumWalletBalance);
 
   /*
    * ============================================================
@@ -990,7 +990,7 @@ export default function ProfileScreen() {
               <View style={styles.walletWarningContent}>
                 <Text style={styles.walletWarningTitle}>Votre profil n’est plus visible</Text>
                 <Text style={styles.walletWarningText}>
-                  Solde disponible insuffisant. Minimum requis : {formatWalletAmount(Math.max(1, wallet.minimumWalletBalance))}.
+                  Solde disponible insuffisant. Minimum requis : {formatWalletAmount(Math.max(0, wallet.minimumWalletBalance))}.
                 </Text>
               </View>
             </View>

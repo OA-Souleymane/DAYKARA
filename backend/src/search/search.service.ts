@@ -146,7 +146,7 @@ export class SearchService {
     const settings = await this.prisma.platformSettings.findUnique({
       where: { id: "global" },
     });
-    const minimum = Math.max(1, settings?.minimumWalletBalance ?? 2000);
+    const minimum = Math.max(0, settings?.minimumWalletBalance ?? 2000);
     const eligibleWallets = await this.prisma.$queryRaw<{ providerId: string }[]>`
       SELECT "providerId" FROM "ProviderWallet"
       WHERE "balance" - "reservedBalance" >= ${minimum}

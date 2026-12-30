@@ -173,7 +173,11 @@ export class AdminProvidersService {
       ...profile,
       availableBalance,
       minimumWalletBalance,
-      isVisible: !profile.isHidden && profile.isVerified && profile.verificationStatus === ProviderVerificationStatus.APPROVED && availableBalance >= Math.max(1, minimumWalletBalance),
+      isVisible: !profile.isHidden && profile.isVerified &&
+        profile.verificationStatus === ProviderVerificationStatus.APPROVED &&
+        profile.user.role === UserRole.PROVIDER && !!profile.wallet &&
+        reservedBalance >= 0 && balance >= reservedBalance &&
+        availableBalance >= Math.max(0, minimumWalletBalance),
       freeTrial: {
         available: profile.freeTrialUsedAt === null && (settings?.freeTrialMaxCommission ?? 1000) > 0,
         usedAt: profile.freeTrialUsedAt,

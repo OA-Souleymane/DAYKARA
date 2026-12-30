@@ -285,18 +285,12 @@ export default function WalletScreen() {
     wallet !== null &&
     wallet.isApproved &&
     wallet.availableBalance >=
-      Math.max(
-        1,
-        wallet.minimumWalletBalance,
-      );
+      Math.max(0, wallet.minimumWalletBalance);
 
   const missingAmount = wallet
     ? Math.max(
         0,
-        Math.max(
-          1,
-          wallet.minimumWalletBalance,
-        ) - wallet.availableBalance,
+        Math.max(0, wallet.minimumWalletBalance) - wallet.availableBalance,
       )
     : 0;
 
