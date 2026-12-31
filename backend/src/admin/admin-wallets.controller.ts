@@ -81,6 +81,16 @@ export class AdminWalletsController {
   // LISTE DES PORTEFEUILLES
   // ===================================================
 
+  @Get("admin-credit-beneficiaries")
+  @RequirePermissions("wallets.read")
+  getAdminCreditBeneficiaries(
+    @Req() request: AuthenticatedRequest,
+    @Query("page", new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query("limit", new DefaultValuePipe(10), ParseIntPipe) limit: number,
+  ) {
+    return this.adminWalletsService.getAdminCreditBeneficiaries(request.user.id, page, limit);
+  }
+
   @Get()
   @RequirePermissions("wallets.read")
   findAll(

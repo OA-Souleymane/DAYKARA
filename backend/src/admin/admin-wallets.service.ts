@@ -20,6 +20,9 @@ import { WalletOperationsService } from "../wallet/wallet-operations.service";
 import { AdjustWalletDto } from "./dto/adjust-wallet.dto";
 import { WalletTransactionsQueryDto } from "./dto/wallet-transactions-query.dto";
 
+import { activityDayKey, activityDays } from "../auth/daily-activity";
+import { summarizeFinancialDays, type FinancialRow } from "./financial-trends";
+
 type TransactionClient = Prisma.TransactionClient;
 
 @Injectable()
@@ -139,6 +142,8 @@ export class AdminWalletsService {
     await this.ensureAdmin(adminId);
 
     const settings = await this.getSettings();
+    const today = activityDayKey();
+    const days = activityDays(today, 90);
 
     const [
       walletsCount,
@@ -151,6 +156,7 @@ export class AdminWalletsService {
       pendingRecharges,
       freeTrialsUsed,
       activeWorks,
+      trendRows,
     ] = await this.prisma.$transaction([
       this.prisma.providerWallet.count(),
 
@@ -218,7 +224,20 @@ export class AdminWalletsService {
       }),
 
       this.prisma.providerActiveWork.count(),
-    ]);
+
+      // Only recorded wallet entries: reservations and pending/test payments
+      // do not produce ledger entries and therefore do not inflate this curve.
+      this.prisma.$queryRaw<FinancialRow[]>`
+        SELECT to_char("createdAt", 'YYYY-MM-DD') AS "day",
+               "type"::text AS "type", SUM("amount")::bigint AS "amount",
+               COUNT(*)::int AS "count"
+        FROM "WalletTransaction"
+        WHERE "createdAt" >= ${days[0]}::date
+          AND "createdAt" < (${today}::date + INTERVAL '1 day')
+        GROUP BY 1, 2
+        ORDER BY 1, 2
+      `,
+    ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 
     const totalBalance =
       walletTotals._sum.balance ?? 0;
@@ -262,6 +281,8 @@ export class AdminWalletsService {
 
       activeWorks,
 
+      financialTrend: { today, timezone: "UTC", days: summarizeFinancialDays(days, trendRows) },
+
       settings: {
         commissionRate:
           settings.commissionRateBps / 100,
@@ -280,6 +301,51 @@ export class AdminWalletsService {
    * LISTE DES PORTEFEUILLES
    * ============================================================
    */
+
+  async getAdminCreditBeneficiaries(adminId: string, page = 1, limit = 10) {
+    await this.ensureAdmin(adminId);
+    const pagination = this.getPagination(page, limit);
+    const [summaries, rows] = await this.prisma.$transaction([
+      this.prisma.$queryRaw<{
+        totalCredited: bigint; operationsCount: number; beneficiariesCount: number;
+      }[]>`
+        SELECT COALESCE(SUM(t."amount"), 0)::bigint AS "totalCredited",
+               COUNT(*)::int AS "operationsCount",
+               COUNT(DISTINCT t."walletId")::int AS "beneficiariesCount"
+        FROM "WalletTransaction" t
+        WHERE t."type" = 'ADMIN_CREDIT'
+      `,
+      this.prisma.$queryRaw<{
+        providerId: string; fullName: string; jobTitle: string;
+        totalCredited: bigint; creditsCount: number; lastCreditAt: Date;
+      }[]>`
+        SELECT p."id" AS "providerId", u."fullName", p."jobTitle",
+               SUM(t."amount")::bigint AS "totalCredited",
+               COUNT(*)::int AS "creditsCount",
+               MAX(t."createdAt") AS "lastCreditAt"
+        FROM "WalletTransaction" t
+        JOIN "ProviderWallet" w ON w."id" = t."walletId"
+        JOIN "ProviderProfile" p ON p."id" = w."providerId"
+        JOIN "User" u ON u."id" = p."userId"
+        WHERE t."type" = 'ADMIN_CREDIT'
+        GROUP BY p."id", u."fullName", p."jobTitle"
+        ORDER BY "lastCreditAt" DESC, p."id" ASC
+        LIMIT ${pagination.limit} OFFSET ${pagination.skip}
+      `,
+    ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const summary = summaries[0];
+    const total = summary.beneficiariesCount;
+    return {
+      currency: "XOF",
+      summary: {
+        totalCredited: Number(summary.totalCredited),
+        operationsCount: summary.operationsCount,
+        beneficiariesCount: total,
+      },
+      data: rows.map(row => ({ ...row, totalCredited: Number(row.totalCredited) })),
+      meta: this.getMeta(total, pagination.page, pagination.limit),
+    };
+  }
 
   async findAll(
     adminId: string,

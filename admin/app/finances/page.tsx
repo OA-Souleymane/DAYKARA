@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import Link from "next/link";
+import FinancialTrend from "../../components/FinancialTrend";
 
 import {
   Wallet,
@@ -25,6 +26,7 @@ import {
   SlidersHorizontal,
   ClipboardX,
   ChevronRight,
+  ChevronLeft,
   AlertCircle,
   LoaderCircle,
   type LucideIcon,
@@ -32,8 +34,10 @@ import {
 
 import {
   getWalletDashboard,
+  getAdminCreditBeneficiaries,
   formatWalletAmount,
   type WalletDashboard,
+  type AdminCreditBeneficiaries,
 } from "../../services/admin-wallets.service";
 
 // =====================================================
@@ -436,6 +440,123 @@ function FinancialMovements({
         portefeuilles des prestataires.
       </p>
     </div>
+  );
+}
+
+// =====================================================
+// BÉNÉFICIAIRES DES CRÉDITS ADMINISTRATIFS
+// =====================================================
+
+function AdminCreditsPanel({ refreshKey }: { refreshKey: number }) {
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState<AdminCreditBeneficiaries | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    setResult(null);
+    void getAdminCreditBeneficiaries(page, 10, controller.signal).then(response => {
+      if (controller.signal.aborted) return;
+      const lastPage = Math.max(1, response.meta.totalPages);
+      if (page > lastPage) { setPage(lastPage); return; }
+      setResult(response);
+    }).catch(error => {
+      if (!controller.signal.aborted)
+        setError(error instanceof Error ? error.message : "Crédits administratifs indisponibles.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [page, retry, refreshKey]);
+
+  return (
+    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <SectionTitle title="Crédits administratifs" description="Crédits manuels enregistrés sur les portefeuilles des prestataires, depuis le début." />
+        <Link href="/finances/transactions?type=ADMIN_CREDIT" className="flex items-center gap-1 text-xs font-semibold text-[#005BC4] hover:underline">
+          Voir les opérations <ChevronRight size={15} />
+        </Link>
+      </div>
+
+      {loading && <div role="status" className="flex items-center gap-2 py-4 text-sm text-slate-500"><LoaderCircle size={17} className="animate-spin" /> Chargement des crédits…</div>}
+      {error && (
+        <div role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
+          {error}
+          <button type="button" onClick={() => setRetry(value => value + 1)} className="ml-2 font-semibold underline">Réessayer</button>
+        </div>
+      )}
+      {result && (
+        <>
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {[
+              { label: "Total crédité", value: formatWalletAmount(result.summary.totalCredited) },
+              { label: "Prestataires bénéficiaires", value: formatNumber(result.summary.beneficiariesCount) },
+              { label: "Opérations de crédit", value: formatNumber(result.summary.operationsCount) },
+            ].map(item => (
+              <div key={item.label} className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
+                <p className="text-xs text-slate-500">{item.label}</p>
+                <strong className="mt-1 block break-words text-xl font-bold text-[#082354]">{item.value}</strong>
+              </div>
+            ))}
+          </div>
+          {result.data.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 p-5 text-center text-sm text-slate-500">
+              Aucun crédit administratif enregistré.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[580px] text-left text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                  <tr>
+                    <th scope="col" className="px-3 py-3 font-semibold">Prestataire</th>
+                    <th scope="col" className="px-3 py-3 text-right font-semibold">Total crédité</th>
+                    <th scope="col" className="px-3 py-3 text-right font-semibold">Crédits</th>
+                    <th scope="col" className="px-3 py-3 font-semibold">Dernier crédit</th>
+                    <th scope="col" className="px-3 py-3 text-right font-semibold">Portefeuille</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {result.data.map(row => (
+                    <tr key={row.providerId}>
+                      <td className="px-3 py-3">
+                        <div className="font-semibold text-[#082354]">{row.fullName}</div>
+                        <div className="mt-1 text-xs text-slate-500">{row.jobTitle}</div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right font-semibold text-emerald-700">{formatWalletAmount(row.totalCredited)}</td>
+                      <td className="px-3 py-3 text-right tabular-nums">{formatNumber(row.creditsCount)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-600">
+                        {new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" }).format(new Date(row.lastCreditAt))}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        <Link href={`/finances/portefeuilles/${encodeURIComponent(row.providerId)}`} className="inline-flex items-center gap-1 text-xs font-semibold text-[#005BC4] hover:underline">
+                          Ouvrir <ChevronRight size={15} />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {result.meta.totalPages > 1 && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+              <span>Page {result.meta.page} sur {result.meta.totalPages}</span>
+              <div className="flex gap-2">
+                <button type="button" disabled={!result.meta.hasPreviousPage || loading} onClick={() => setPage(value => value - 1)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40"><ChevronLeft size={14} /> Précédent</button>
+                <button type="button" disabled={!result.meta.hasNextPage || loading} onClick={() => setPage(value => value + 1)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40">Suivant <ChevronRight size={14} /></button>
+              </div>
+            </div>
+          )}
+          <p className="mt-3 text-xs leading-relaxed text-slate-500">Les crédits manuels sont distincts des rechargements Mobile Money et des commissions encaissées.</p>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -1061,6 +1182,10 @@ export default function FinanceDashboardPage() {
               background="bg-amber-50"
             />
           </div>
+
+          <FinancialTrend trend={dashboard.financialTrend} />
+
+          <AdminCreditsPanel refreshKey={lastUpdated?.getTime() ?? 0} />
 
           {/* GRAPHIQUES ET MOUVEMENTS */}
 

@@ -131,6 +131,7 @@ model User {
   providerVisibilityActions ProviderVisibilityHistory[] @relation("VisibilityActor")
   notifications             Notification[]
   pushDevices               PushDevice[]
+  dailyActivity             DailyUserActivity[]
 
   legalAcceptances      LegalAcceptance[]
   legalDocumentsCreated LegalDocument[]    @relation("LegalDocumentCreator")
@@ -1171,4 +1172,16 @@ model PushDelivery {
   device PushDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
   @@unique([notificationId, deviceId])
   @@index([status, nextAttemptAt])
+}
+
+
+// One authenticated client/provider account per UTC day (Mali time).
+model DailyUserActivity {
+  day    DateTime @db.Date
+  userId String
+  role   UserRole
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([day, userId])
+  @@index([userId])
 }

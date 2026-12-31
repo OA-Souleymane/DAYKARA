@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  Suspense,
   useEffect,
   useState,
   useRef,
 } from "react";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import {
   ArrowDownLeft,
@@ -675,15 +677,32 @@ function TransactionMobileCard({
 // =====================================================
 
 export default function TransactionsPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-slate-500">Chargement des transactions…</div>}>
+      <TransactionsContent />
+    </Suspense>
+  );
+}
+
+function TransactionsContent() {
+  const searchParams = useSearchParams();
+  const requestedType = TRANSACTION_TYPES.find(value => value === searchParams?.get("type"));
   const [result, setResult] =
     useState<TransactionsResponse | null>(null);
 
   const [filters, setFilters] =
     useState<TransactionsFilters>({
       ...INITIAL_FILTERS,
+      type: requestedType,
     });
 
   const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    setFilters(previous => previous.type === requestedType
+      ? previous
+      : { ...previous, type: requestedType, page: 1 });
+  }, [requestedType]);
 
   const [loading, setLoading] = useState(true);
 

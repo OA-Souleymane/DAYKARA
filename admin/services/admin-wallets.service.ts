@@ -51,7 +51,36 @@ export interface FinancialSettings {
   freeTrialMaxCommission: number;
 }
 
+export interface AdminCreditBeneficiary {
+  providerId: string;
+  fullName: string;
+  jobTitle: string;
+  totalCredited: number;
+  creditsCount: number;
+  lastCreditAt: string;
+}
+
+export interface AdminCreditBeneficiaries extends PaginatedResponse<AdminCreditBeneficiary> {
+  currency: string;
+  summary: {
+    totalCredited: number;
+    operationsCount: number;
+    beneficiariesCount: number;
+  };
+}
+
+export interface FinancialDay {
+  day: string;
+  recharges: number;
+  commissions: number;
+  adminCredits: number;
+  adminDebits: number;
+  refunds: number;
+  operations: number;
+}
+
 export interface WalletDashboard {
+  financialTrend?: { today: string; timezone: string; days: FinancialDay[] };
   currency: string;
 
   walletsCount: number;
@@ -430,6 +459,17 @@ function buildQuery(
  * TABLEAU DE BORD FINANCIER
  * ============================================================
  */
+
+export async function getAdminCreditBeneficiaries(
+  page = 1,
+  limit = 10,
+  signal?: AbortSignal,
+): Promise<AdminCreditBeneficiaries> {
+  return apiRequest<AdminCreditBeneficiaries>(
+    `/admin/wallets/admin-credit-beneficiaries?${buildQuery(page, limit)}`,
+    { signal },
+  );
+}
 
 export async function getWalletDashboard(
   signal?: AbortSignal,

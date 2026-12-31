@@ -1,11 +1,15 @@
-import { Injectable, UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, ForbiddenException, Logger } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import { UserRole } from '@prisma/client';
+import { DailyActivityTracker } from './daily-activity';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
+  private readonly activity = new DailyActivityTracker();
+  private readonly activityLogger = new Logger(JwtStrategy.name);
+  private lastActivityWarningAt = 0;
   constructor(private readonly prisma: PrismaService) {
     const secret = process.env.JWT_SECRET;
     if (!secret || secret === 'ANKABAARA_SECRET') throw new Error('JWT_SECRET must be configured securely');
@@ -22,6 +26,24 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       // Transitional fail-closed policy until every legacy admin route is mapped.
       const membership = await this.prisma.adminUserRole.findFirst({where: {userId: user.id, role: {isActive: true, ...(process.env.DAYKARA_ENABLE_SECONDARY_ADMINS === 'true' ? {} : {code: 'SUPER_ADMIN'})}}});
       if (!membership) throw new ForbiddenException('Acces administratif non active');
+    }
+    // Count a valid authenticated request, including a restored mobile session.
+    // Never count anonymous visitors, unverified accounts or administrators.
+    if (user.role === UserRole.CLIENT || user.role === UserRole.PROVIDER) {
+      try {
+        await this.activity.record(user.id, user.role, (day, userId, role) =>
+          this.prisma.dailyUserActivity.createMany({
+            data: [{ day: new Date(day + 'T00:00:00.000Z'), userId, role }],
+            skipDuplicates: true,
+          }),
+        );
+      } catch {
+        // Statistics must not deny access to authenticated users.
+        if (Date.now() - this.lastActivityWarningAt > 60000) {
+          this.lastActivityWarningAt = Date.now();
+          this.activityLogger.warn('Statistiques de connexion temporairement indisponibles.');
+        }
+      }
     }
     return {id: user.id, email: user.email, role: user.role, sessionId: payload.sid};
   }

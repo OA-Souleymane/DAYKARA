@@ -48,7 +48,23 @@ export type ProviderProfile = {
   updatedAt: string;
 };
 
+export type DailyActivity = {
+  day: string;
+  clients: number;
+  providers: number;
+  total: number;
+};
+
 export type DashboardStatistics = {
+  // Optional for compatibility with the previous backend during deployment.
+  activity?: { today: string; timezone: string; days: DailyActivity[] };
+  accounts?: {
+    activeClients: number;
+    activeProviders: number;
+    verifiedProviderAccounts: number;
+    visibleProviders: number;
+    registrations: DailyActivity[];
+  };
   clients: number;
   providers: number;
   providerProfiles: {
